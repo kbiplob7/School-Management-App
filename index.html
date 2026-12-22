@@ -413,7 +413,7 @@
 </script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>নাপোড়া শেখেরখীল উচ্চ বিদ্যালয় — স্কুল ম্যানেজমেন্ট</title>
+  <title>নাপোড়া শেখেরখীল উচ্চ বিদ্যালয়: স্কুল ম্যানেজমেন্ট</title>
   <script data-metaai-device-permissions="1">(function installDevicePermissionRuntime() {
   if (window.parent === window)
     return;
@@ -2657,75 +2657,696 @@ thead .teacher-routine-teacher{
 <body>
   <div id="root"></div>
   
-  <script data-napora-github-local-db>
+  <script data-napora-firebase>
 (() => {
+  const firebaseConfig = {
+    apiKey: "AIzaSyAIE-cJV4E_flhW49LFETLmHw9RIBKQL7I",
+    authDomain: "napora-school-management.firebaseapp.com",
+    projectId: "napora-school-management",
+    storageBucket: "napora-school-management.firebasestorage.app",
+    messagingSenderId: "889027736214",
+    appId: "1:889027736214:web:80e9f877f47f945df808b7",
+    measurementId: "G-DS83ST6P9G"
+  };
+  const ADMIN_EMAIL = 'kbiplob7@gmail.com';
   const origFetch = window.fetch.bind(window);
-  const DB_NAME = 'napora-school-management';
-  const STORE = 'kv';
-  const KEY = 'db-v1';
-  let db = null, loadPromise = null, saveQueue = Promise.resolve(), seq = 0;
-  const empty = () => ({ collections: {} });
+  const FS = 'https://firestore.googleapis.com/v1/projects/' + firebaseConfig.projectId + '/databases/(default)/documents';
+  const SESSION_KEY = 'napora-firebase-session-v1';
+  let session = null;
+  try { session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch (e) {}
+  let idToken = null, tokenExp = 0, authPromise = null, granted = false;
+  let currentUser = null;
+  let loginWaiters = [];
+  const metaCache = new Map();
   const clone = v => JSON.parse(JSON.stringify(v));
-  function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open(DB_NAME,1);r.onupgradeneeded=()=>{r.result.createObjectStore(STORE)};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
-  async function idbGet(){try{const d=await idbOpen();return await new Promise((res,rej)=>{const tx=d.transaction(STORE,'readonly');const rq=tx.objectStore(STORE).get(KEY);rq.onsuccess=()=>res(rq.result);rq.onerror=()=>rej(rq.error)})}catch(e){try{return JSON.parse(localStorage.getItem(KEY)||'null')}catch(_){return null}}}
-  async function idbPut(val){try{const d=await idbOpen();await new Promise((res,rej)=>{const tx=d.transaction(STORE,'readwrite');tx.objectStore(STORE).put(val,KEY);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error)})}catch(e){localStorage.setItem(KEY,JSON.stringify(val))}}
-  function load(){if(!loadPromise)loadPromise=(async()=>{db=await idbGet();if(!db||typeof db!=='object'||!db.collections)db=empty();return db})();return loadPromise}
-  function persist(){const snap=clone(db);saveQueue=saveQueue.then(()=>idbPut(snap)).catch(()=>{});return saveQueue}
-  function coll(name){if(!Array.isArray(db.collections[name]))db.collections[name]=[];return db.collections[name]}
-  const pub = r => ({ id: r.id, value: clone(r.value) });
-  function newId(){seq++;return 'r'+Date.now().toString(36)+seq.toString(36)+Math.random().toString(36).slice(2,9)}
-  async function handle(action,args){
-    await load(); args = args || {};
-    const name = args.collection;
-    if(action==='records.collections'){
-      return { collections: Object.keys(db.collections).map(n=>({name:n,records:db.collections[n].length})) };
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  function saveSession() {
+    try {
+      if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      else localStorage.removeItem(SESSION_KEY);
+    } catch (e) {}
+  }
+  function authErrorMessage(code) {
+    code = String(code || '');
+    if (code.indexOf('EMAIL_EXISTS') >= 0) return 'এই ইমেইলে আগেই অ্যাকাউন্ট আছে। লগইন করুন, পাসওয়ার্ড ভুলে গেলে নিচের লিংক ব্যবহার করুন।';
+    if (code.indexOf('WEAK_PASSWORD') >= 0) return 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।';
+    if (code.indexOf('INVALID_LOGIN_CREDENTIALS') >= 0 || code.indexOf('INVALID_PASSWORD') >= 0 || code.indexOf('EMAIL_NOT_FOUND') >= 0 || code.indexOf('INVALID_EMAIL') >= 0)
+      return 'ইমেইল বা পাসওয়ার্ড ঠিক নেই। রেজিস্ট্রেশন করা না থাকলে উপরে রেজিস্ট্রেশন ট্যাব থেকে আগে অ্যাকাউন্ট খুলুন।';
+    if (code.indexOf('OPERATION_NOT_ALLOWED') >= 0)
+      return 'Firebase Authentication-এ Email/Password লগইন চালু করা হয়নি। Sign-in method থেকে চালু করে Save করুন।';
+    if (code.indexOf('USER_DISABLED') >= 0) return 'এই অ্যাকাউন্ট বন্ধ করা আছে।';
+    if (code.indexOf('TOO_MANY_ATTEMPTS') >= 0) return 'অনেকবার চেষ্টা হয়েছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।';
+    if (code.indexOf('API key not valid') >= 0) return 'Firebase config-এ সমস্যা আছে।';
+    return 'হয়নি: ' + code;
+  }
+  async function identityCall(path, body) {
+    let res;
+    try {
+      res = await origFetch('https://identitytoolkit.googleapis.com/v1/' + path + '?key=' + firebaseConfig.apiKey, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
+      });
+    } catch (e) { throw new Error('ইন্টারনেট সংযোগ পাওয়া যাচ্ছে না। সংযোগ দেখে আবার চেষ্টা করুন।'); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(authErrorMessage(data && data.error && data.error.message));
+    return data;
+  }
+  async function refreshToken() {
+    if (!session || !session.refreshToken) throw new Error('no-session');
+    let res;
+    try {
+      res = await origFetch('https://securetoken.googleapis.com/v1/token?key=' + firebaseConfig.apiKey, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(session.refreshToken)
+      });
+    } catch (e) { throw new Error('ইন্টারনেট সংযোগ পাওয়া যাচ্ছে না।'); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { session = null; saveSession(); throw new Error('session-expired'); }
+    idToken = data.id_token;
+    tokenExp = Date.now() + Math.max(60, Number(data.expires_in || 3600) - 120) * 1000;
+    if (data.refresh_token) session.refreshToken = data.refresh_token;
+    saveSession();
+  }
+  function setSessionFrom(data) {
+    session = { refreshToken: data.refreshToken, email: data.email, uid: data.localId };
+    idToken = data.idToken;
+    tokenExp = Date.now() + Math.max(60, Number(data.expiresIn || 3600) - 120) * 1000;
+    saveSession();
+  }
+  async function signIn(email, password) {
+    const data = await identityCall('accounts:signInWithPassword', { email: email, password: password, returnSecureToken: true });
+    setSessionFrom(data);
+    await checkAccess();
+  }
+  async function register(name, email, password) {
+    const data = await identityCall('accounts:signUp', { email: email, password: password, returnSecureToken: true });
+    const token = data.idToken, uid = data.localId;
+    try { await identityCall('accounts:update', { idToken: token, displayName: name, returnSecureToken: false }); } catch (e) {}
+    await identityCall('accounts:sendOobCode', { requestType: 'VERIFY_EMAIL', idToken: token });
+    // অনুমোদনের অপেক্ষায় থাকা প্রোফাইল তৈরি, ব্যর্থ হলে প্রথম লগইনে আবার তৈরি হবে
+    const keepSession = session, keepToken = idToken, keepExp = tokenExp;
+    session = { refreshToken: data.refreshToken, email: email, uid: uid };
+    idToken = token; tokenExp = Date.now() + 3000000;
+    try {
+      await upsertAppUser(uid, { name: name, email: email, uid: uid, role: 'user', status: 'pending', createdAt: Date.now() }, true);
+    } catch (e) {}
+    session = keepSession; idToken = keepToken; tokenExp = keepExp;
+    saveSession();
+  }
+  async function sendReset(email) {
+    await identityCall('accounts:sendOobCode', { requestType: 'PASSWORD_RESET', email: email });
+  }
+  async function resendVerification() {
+    await identityCall('accounts:sendOobCode', { requestType: 'VERIFY_EMAIL', idToken: idToken });
+  }
+  async function lookupAccount() {
+    const data = await identityCall('accounts:lookup', { idToken: idToken });
+    return (data.users && data.users[0]) || {};
+  }
+  function grantAccess() {
+    granted = true;
+    hideLogin(); showLogout(); showAdminButton();
+    const waiters = loginWaiters; loginWaiters = [];
+    waiters.forEach(fn => fn());
+  }
+  async function checkAccess() {
+    const info = await lookupAccount();
+    currentUser = {
+      uid: info.localId || (session && session.uid),
+      email: info.email || (session && session.email),
+      name: info.displayName || '',
+      emailVerified: !!info.emailVerified,
+      role: 'user', status: 'pending'
+    };
+    if (currentUser.email === ADMIN_EMAIL) {
+      currentUser.role = 'admin'; currentUser.status = 'approved';
+      try {
+        const existing = await getAppUser(currentUser.uid);
+        if (!existing) await upsertAppUser(currentUser.uid, { name: currentUser.name || 'এডমিন', email: currentUser.email, uid: currentUser.uid, role: 'admin', status: 'approved', createdAt: Date.now() }, true);
+      } catch (e) {}
+      grantAccess(); return true;
     }
-    if(!name) throw new Error('collection নেই');
-    const list = coll(name);
-    if(action==='records.list'){
-      const limit = Math.max(1, Math.min(500, Number(args.limit)||100));
-      const start = Math.max(0, parseInt(args.cursor||'0',10)||0);
-      const slice = list.slice(start, start+limit);
-      return { records: slice.map(pub), next_cursor: start+limit < list.length ? String(start+limit) : null };
-    }
-    if(action==='records.create'){
-      if(args.idempotency_key){
-        const old = list.find(r=>r._idem===args.idempotency_key);
-        if(old) return pub(old);
+    if (!currentUser.emailVerified) { showStatus('verify'); return false; }
+    let profile = null;
+    try {
+      profile = await getAppUser(currentUser.uid);
+      if (!profile) {
+        profile = { name: currentUser.name, email: currentUser.email, uid: currentUser.uid, role: 'user', status: 'pending', createdAt: Date.now() };
+        await upsertAppUser(currentUser.uid, profile, true);
       }
-      const rec = { id: newId(), value: clone(args.value||{}), _idem: args.idempotency_key||null };
-      list.push(rec); await persist(); return pub(rec);
+    } catch (e) {
+      showStatus('error', 'আপনার অনুমোদনের তথ্য দেখা যাচ্ছে না। এডমিনকে বলুন Firestore-এর নতুন Rules Publish করা হয়েছে কিনা দেখতে।');
+      return false;
     }
-    if(action==='records.replace' || action==='records.put'){
-      const id = args.id || newId();
-      let rec = list.find(r=>r.id===id);
-      if(rec){ rec.value = clone(args.value||{}); }
-      else { rec = { id, value: clone(args.value||{}), _idem: null }; list.push(rec); }
-      await persist(); return pub(rec);
+    currentUser.name = profile.name || currentUser.name;
+    currentUser.role = profile.role || 'user';
+    currentUser.status = profile.status || 'pending';
+    if (currentUser.status === 'approved') { grantAccess(); return true; }
+    showStatus(currentUser.status === 'blocked' ? 'blocked' : 'pending');
+    return false;
+  }
+  function ensureAuth() {
+    if (granted && idToken && Date.now() < tokenExp) return Promise.resolve();
+    if (!authPromise) {
+      authPromise = (async () => {
+        if (session && session.refreshToken) {
+          try {
+            await refreshToken();
+            if (await checkAccess()) return;
+          } catch (e) {
+            if (e.message !== 'session-expired' && e.message !== 'no-session') showLoginError(e.message);
+          }
+        }
+        await waitForLogin();
+      })().finally(() => { authPromise = null; });
     }
-    if(action==='records.get'){
-      const rec = list.find(r=>r.id===args.id);
-      return rec ? pub(rec) : null;
+    return authPromise;
+  }
+  function waitForLogin() {
+    return new Promise(resolve => {
+      loginWaiters.push(resolve);
+      if (typeof document !== 'undefined' && document.body) showLogin();
+      else if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', showLogin, { once: true });
+      else resolve();
+    });
+  }
+  function logout() {
+    session = null; idToken = null; tokenExp = 0; granted = false; currentUser = null;
+    saveSession();
+    location.reload();
+  }
+  const inputStyle = 'width:100%;box-sizing:border-box;padding:12px;border:1.5px solid #cbd5e1;border-radius:12px;font-size:16px;margin-bottom:13px';
+  const labelStyle = 'display:block;font-size:13px;font-weight:700;color:#334155;margin-bottom:5px';
+  function showLogin() {
+    if (typeof document === 'undefined' || !document.body) return;
+    let box = document.getElementById('napora-login');
+    if (box) { box.style.display = 'flex'; return; }
+    box = document.createElement('div');
+    box.id = 'napora-login';
+    box.setAttribute('style', 'position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:18px;overflow:auto;background:linear-gradient(135deg,#065f46,#0e7490 55%,#7c3aed);font-family:system-ui,sans-serif');
+    const email = (session && session.email) || '';
+    box.innerHTML =
+      '<div style="width:100%;max-width:390px;background:#fff;border-radius:20px;padding:24px 22px;box-shadow:0 24px 60px rgba(0,0,0,.35)">' +
+      '<div style="text-align:center;font-size:38px;line-height:1">🏫</div>' +
+      '<h1 style="margin:9px 0 3px;text-align:center;font-size:20px;color:#064e3b">নাপোড়া শেখেরখীল উচ্চ বিদ্যালয়</h1>' +
+      '<p style="margin:0 0 16px;text-align:center;color:#64748b;font-size:13.5px">স্কুল ম্যানেজমেন্ট</p>' +
+
+      '<div id="napora-auth-view">' +
+      '<div style="display:flex;background:#f1f5f9;border-radius:12px;padding:4px;margin-bottom:16px">' +
+      '<button id="napora-tab-login" type="button" style="flex:1;padding:9px;border:0;border-radius:9px;font-size:15px;font-weight:800;cursor:pointer;background:#fff;color:#065f46;box-shadow:0 1px 4px rgba(0,0,0,.12)">লগইন</button>' +
+      '<button id="napora-tab-register" type="button" style="flex:1;padding:9px;border:0;border-radius:9px;font-size:15px;font-weight:800;cursor:pointer;background:none;color:#64748b">রেজিস্ট্রেশন</button>' +
+      '</div>' +
+      '<div id="napora-login-error" style="display:none;margin-bottom:13px;background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;border-radius:12px;padding:10px 12px;font-size:13.5px;line-height:1.55"></div>' +
+
+      '<form id="napora-login-form">' +
+      '<label style="' + labelStyle + '">ইমেইল</label>' +
+      '<input id="napora-email" type="email" autocomplete="username" required style="' + inputStyle + '">' +
+      '<label style="' + labelStyle + '">পাসওয়ার্ড</label>' +
+      '<input id="napora-password" type="password" autocomplete="current-password" required style="' + inputStyle + '">' +
+      '<button id="napora-login-btn" type="submit" style="width:100%;padding:13px;border:0;border-radius:12px;background:linear-gradient(135deg,#059669,#0891b2);color:#fff;font-size:16.5px;font-weight:800;cursor:pointer">লগইন করুন</button>' +
+      '<button id="napora-reset" type="button" style="width:100%;margin-top:7px;padding:8px;border:0;background:none;color:#0369a1;font-size:13.5px;cursor:pointer">পাসওয়ার্ড ভুলে গেছেন?</button>' +
+      '</form>' +
+
+      '<form id="napora-register-form" style="display:none">' +
+      '<label style="' + labelStyle + '">আপনার নাম</label>' +
+      '<input id="napora-reg-name" type="text" autocomplete="name" required placeholder="যেমন: মো. আব্দুল করিম" style="' + inputStyle + '">' +
+      '<label style="' + labelStyle + '">ইমেইল</label>' +
+      '<input id="napora-reg-email" type="email" autocomplete="email" required style="' + inputStyle + '">' +
+      '<label style="' + labelStyle + '">পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)</label>' +
+      '<input id="napora-reg-password" type="password" autocomplete="new-password" required style="' + inputStyle + '">' +
+      '<label style="' + labelStyle + '">পাসওয়ার্ড আবার লিখুন</label>' +
+      '<input id="napora-reg-password2" type="password" autocomplete="new-password" required style="' + inputStyle + '">' +
+      '<button id="napora-register-btn" type="submit" style="width:100%;padding:13px;border:0;border-radius:12px;background:linear-gradient(135deg,#7c3aed,#db2777);color:#fff;font-size:16.5px;font-weight:800;cursor:pointer">রেজিস্ট্রেশন করুন</button>' +
+      '<p style="margin:11px 0 0;text-align:center;color:#64748b;font-size:12.5px;line-height:1.6">রেজিস্ট্রেশনের পর আপনার ইমেইলে যাচাই লিংক যাবে। লিংকে চাপ দিয়ে ইমেইল নিশ্চিত করুন, তারপর লগইন করুন। এডমিন অনুমোদন দিলে অ্যাপ ব্যবহার করতে পারবেন।</p>' +
+      '</form>' +
+      '</div>' +
+
+      '<div id="napora-status-view" style="display:none;text-align:center">' +
+      '<div id="napora-status-icon" style="font-size:42px;line-height:1.1">⏳</div>' +
+      '<h2 id="napora-status-title" style="margin:10px 0 7px;font-size:19px;color:#0f172a"></h2>' +
+      '<p id="napora-status-msg" style="margin:0 0 16px;color:#475569;font-size:14px;line-height:1.65"></p>' +
+      '<div id="napora-status-error" style="display:none;margin-bottom:13px;background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;border-radius:12px;padding:10px 12px;font-size:13.5px;line-height:1.55"></div>' +
+      '<button id="napora-status-recheck" type="button" style="width:100%;padding:13px;border:0;border-radius:12px;background:linear-gradient(135deg,#059669,#0891b2);color:#fff;font-size:16px;font-weight:800;cursor:pointer">আবার দেখুন</button>' +
+      '<button id="napora-status-resend" type="button" style="display:none;width:100%;margin-top:9px;padding:11px;border:1.5px solid #0891b2;border-radius:12px;background:#fff;color:#0369a1;font-size:14.5px;font-weight:700;cursor:pointer">যাচাই ইমেইল আবার পাঠান</button>' +
+      '<button id="napora-status-logout" type="button" style="width:100%;margin-top:7px;padding:9px;border:0;background:none;color:#64748b;font-size:13.5px;cursor:pointer">লগআউট</button>' +
+      '</div>' +
+      '</div>';
+    document.body.appendChild(box);
+    document.getElementById('napora-email').value = email;
+    const errBox = document.getElementById('napora-login-error');
+    const showErr = (msg, ok) => {
+      errBox.textContent = msg;
+      errBox.style.background = ok ? '#f0fdf4' : '#fef2f2';
+      errBox.style.color = ok ? '#15803d' : '#b91c1c';
+      errBox.style.borderColor = ok ? '#bbf7d0' : '#fecaca';
+      errBox.style.display = 'block';
+    };
+    box._showErr = showErr;
+    const tabLogin = document.getElementById('napora-tab-login');
+    const tabRegister = document.getElementById('napora-tab-register');
+    const formLogin = document.getElementById('napora-login-form');
+    const formRegister = document.getElementById('napora-register-form');
+    function setTab(which) {
+      const login = which === 'login';
+      formLogin.style.display = login ? 'block' : 'none';
+      formRegister.style.display = login ? 'none' : 'block';
+      tabLogin.style.background = login ? '#fff' : 'none';
+      tabLogin.style.color = login ? '#065f46' : '#64748b';
+      tabLogin.style.boxShadow = login ? '0 1px 4px rgba(0,0,0,.12)' : 'none';
+      tabRegister.style.background = login ? 'none' : '#fff';
+      tabRegister.style.color = login ? '#64748b' : '#7c3aed';
+      tabRegister.style.boxShadow = login ? 'none' : '0 1px 4px rgba(0,0,0,.12)';
     }
-    if(action==='records.delete'){
-      const i = list.findIndex(r=>r.id===args.id);
-      if(i>=0) list.splice(i,1);
-      await persist(); return { deleted: i>=0 };
+    box._setTab = setTab;
+    tabLogin.addEventListener('click', () => setTab('login'));
+    tabRegister.addEventListener('click', () => setTab('register'));
+    formLogin.addEventListener('submit', async ev => {
+      ev.preventDefault();
+      errBox.style.display = 'none';
+      const btn = document.getElementById('napora-login-btn');
+      btn.disabled = true; btn.textContent = 'লগইন হচ্ছে...';
+      try {
+        await signIn(document.getElementById('napora-email').value.trim(), document.getElementById('napora-password').value);
+      } catch (e) { showErr(e.message || 'লগইন হয়নি।'); }
+      btn.disabled = false; btn.textContent = 'লগইন করুন';
+    });
+    formRegister.addEventListener('submit', async ev => {
+      ev.preventDefault();
+      errBox.style.display = 'none';
+      const name = document.getElementById('napora-reg-name').value.trim();
+      const regEmail = document.getElementById('napora-reg-email').value.trim();
+      const p1 = document.getElementById('napora-reg-password').value;
+      const p2 = document.getElementById('napora-reg-password2').value;
+      if (p1 !== p2) { showErr('দুইবার লেখা পাসওয়ার্ড এক হয়নি।'); return; }
+      const btn = document.getElementById('napora-register-btn');
+      btn.disabled = true; btn.textContent = 'রেজিস্ট্রেশন হচ্ছে...';
+      try {
+        await register(name, regEmail, p1);
+        setTab('login');
+        document.getElementById('napora-email').value = regEmail;
+        showErr('রেজিস্ট্রেশন হয়েছে। আপনার ইমেইলে যাচাই লিংক পাঠানো হয়েছে। ইনবক্স বা স্প্যাম ফোল্ডার থেকে লিংকে চাপ দিয়ে ইমেইল নিশ্চিত করুন, তারপর এখানে লগইন করুন।', true);
+      } catch (e) { showErr(e.message || 'রেজিস্ট্রেশন হয়নি।'); }
+      btn.disabled = false; btn.textContent = 'রেজিস্ট্রেশন করুন';
+    });
+    document.getElementById('napora-reset').addEventListener('click', async () => {
+      errBox.style.display = 'none';
+      try {
+        await sendReset(document.getElementById('napora-email').value.trim());
+        showErr('পাসওয়ার্ড বদলানোর লিংক ইমেইলে পাঠানো হয়েছে। ইনবক্স ও স্প্যাম ফোল্ডার দেখুন।', true);
+      } catch (e) { showErr(e.message || 'ইমেইল পাঠানো যায়নি।'); }
+    });
+    document.getElementById('napora-status-logout').addEventListener('click', logout);
+    document.getElementById('napora-status-resend').addEventListener('click', async ev => {
+      const btn = ev.currentTarget;
+      const sErr = document.getElementById('napora-status-error');
+      btn.disabled = true;
+      try {
+        await resendVerification();
+        sErr.textContent = 'যাচাই ইমেইল আবার পাঠানো হয়েছে। ইনবক্স ও স্প্যাম ফোল্ডার দেখুন।';
+        sErr.style.background = '#f0fdf4'; sErr.style.color = '#15803d'; sErr.style.borderColor = '#bbf7d0';
+        sErr.style.display = 'block';
+      } catch (e) {
+        sErr.textContent = e.message || 'ইমেইল পাঠানো যায়নি।';
+        sErr.style.display = 'block';
+      }
+      btn.disabled = false;
+    });
+    document.getElementById('napora-status-recheck').addEventListener('click', async ev => {
+      const btn = ev.currentTarget;
+      btn.disabled = true; btn.textContent = 'দেখা হচ্ছে...';
+      try {
+        await refreshToken();
+        await checkAccess();
+      } catch (e) {
+        const sErr = document.getElementById('napora-status-error');
+        sErr.textContent = e.message || 'আবার দেখা যায়নি।';
+        sErr.style.display = 'block';
+      }
+      btn.disabled = false; btn.textContent = 'আবার দেখুন';
+    });
+  }
+  function showLoginError(msg) {
+    if (typeof document === 'undefined' || !document.body) return;
+    showLogin();
+    const box = document.getElementById('napora-login');
+    if (box && box._showErr) box._showErr(msg);
+  }
+  function showStatus(kind, customMsg) {
+    if (typeof document === 'undefined' || !document.body) return;
+    showLogin();
+    document.getElementById('napora-auth-view').style.display = 'none';
+    document.getElementById('napora-status-view').style.display = 'block';
+    const icon = document.getElementById('napora-status-icon');
+    const title = document.getElementById('napora-status-title');
+    const msg = document.getElementById('napora-status-msg');
+    const resend = document.getElementById('napora-status-resend');
+    resend.style.display = kind === 'verify' ? 'block' : 'none';
+    if (kind === 'verify') {
+      icon.textContent = '📧';
+      title.textContent = 'ইমেইল যাচাই বাকি';
+      msg.textContent = 'আপনার ইমেইলে যাচাই লিংক পাঠানো হয়েছে। ইনবক্স বা স্প্যাম ফোল্ডার থেকে লিংকে চাপ দিয়ে ইমেইল নিশ্চিত করুন, তারপর নিচের বোতামে চাপ দিন।';
+    } else if (kind === 'blocked') {
+      icon.textContent = '🚫';
+      title.textContent = 'অ্যাকাউন্ট বন্ধ আছে';
+      msg.textContent = 'এডমিন আপনার অ্যাকাউন্ট বন্ধ করে রেখেছেন। প্রয়োজনে এডমিনের সঙ্গে যোগাযোগ করুন।';
+    } else if (kind === 'error') {
+      icon.textContent = '⚠️';
+      title.textContent = 'সমস্যা হয়েছে';
+      msg.textContent = customMsg || 'আবার চেষ্টা করুন।';
+    } else {
+      icon.textContent = '⏳';
+      title.textContent = 'অনুমোদনের অপেক্ষায়';
+      msg.textContent = 'আপনার ইমেইল নিশ্চিত হয়েছে। এডমিন অনুমোদন দিলেই অ্যাপ ব্যবহার করতে পারবেন। অনুমোদনের পর নিচের বোতামে চাপ দিন।';
     }
-    throw new Error('অজানা action: '+action);
+  }
+  function hideLogin() {
+    if (typeof document === 'undefined') return;
+    const box = document.getElementById('napora-login');
+    if (box) box.style.display = 'none';
+  }
+  function showLogout() {
+    if (typeof document === 'undefined' || !document.body) return;
+    if (document.getElementById('napora-logout')) return;
+    const b = document.createElement('button');
+    b.id = 'napora-logout';
+    b.textContent = 'লগআউট';
+    b.title = currentUser ? (currentUser.email + ' (' + (currentUser.role === 'admin' ? 'এডমিন' : 'ব্যবহারকারী') + ')') : '';
+    b.setAttribute('style', 'position:fixed;left:10px;bottom:10px;z-index:99998;padding:7px 12px;border:0;border-radius:999px;background:rgba(15,23,42,.78);color:#fff;font-size:12.5px;font-weight:700;cursor:pointer;opacity:.9');
+    b.addEventListener('click', () => { if (confirm('লগআউট করবেন?')) logout(); });
+    document.body.appendChild(b);
+  }
+  function showAdminButton() {
+    if (typeof document === 'undefined' || !document.body) return;
+    if (!currentUser || currentUser.role !== 'admin') return;
+    if (document.getElementById('napora-admin-btn')) return;
+    const b = document.createElement('button');
+    b.id = 'napora-admin-btn';
+    b.textContent = '👥 ব্যবহারকারী';
+    b.setAttribute('style', 'position:fixed;left:10px;bottom:48px;z-index:99998;padding:8px 13px;border:0;border-radius:999px;background:linear-gradient(135deg,#7c3aed,#db2777);color:#fff;font-size:12.5px;font-weight:800;cursor:pointer;box-shadow:0 8px 20px rgba(124,58,237,.4)');
+    b.addEventListener('click', openAdminPanel);
+    document.body.appendChild(b);
+  }
+  async function openAdminPanel() {
+    let panel = document.getElementById('napora-admin-panel');
+    if (!panel) {
+      panel = document.createElement('div');
+      panel.id = 'napora-admin-panel';
+      panel.setAttribute('style', 'position:fixed;inset:0;z-index:99999;display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow:auto;background:rgba(15,23,42,.55);font-family:system-ui,sans-serif');
+      panel.innerHTML =
+        '<div style="width:100%;max-width:560px;background:#fff;border-radius:20px;padding:20px;box-shadow:0 24px 60px rgba(0,0,0,.35)">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">' +
+        '<h2 style="margin:0;font-size:19px;color:#0f172a">👥 ব্যবহারকারী ব্যবস্থাপনা</h2>' +
+        '<button id="napora-admin-close" type="button" style="border:0;background:#f1f5f9;width:34px;height:34px;border-radius:999px;font-size:18px;cursor:pointer">×</button></div>' +
+        '<p style="margin:0 0 14px;color:#64748b;font-size:13px;line-height:1.6">শিক্ষক রেজিস্ট্রেশন করে ইমেইল নিশ্চিত করলে এখানে <b>অপেক্ষমাণ</b> দেখাবে। অনুমোদন দিলে তিনি অ্যাপ ব্যবহার করতে পারবেন।</p>' +
+        '<div id="napora-admin-list">লোড হচ্ছে...</div></div>';
+      document.body.appendChild(panel);
+      document.getElementById('napora-admin-close').addEventListener('click', () => { panel.style.display = 'none'; });
+      panel.addEventListener('click', async ev => {
+        const btn = ev.target.closest ? ev.target.closest('button[data-action]') : null;
+        if (!btn) return;
+        const id = btn.getAttribute('data-id');
+        const action = btn.getAttribute('data-action');
+        btn.disabled = true;
+        try { await adminAction(id, action); await renderAdminList(); }
+        catch (e) { alert(e.message || 'কাজটা হয়নি।'); btn.disabled = false; }
+      });
+    }
+    panel.style.display = 'flex';
+    await renderAdminList();
+  }
+  async function listAppUsers() {
+    const data = await fsCall('/appUsers?pageSize=300', { method: 'GET' });
+    return (data.documents || []).map(doc => {
+      const rec = parseDoc(doc);
+      const f = doc.fields || {};
+      const value = rec.value || {};
+      if (!value.email && f.email) value.email = f.email.stringValue;
+      if (!value.role && f.role) value.role = f.role.stringValue;
+      if (!value.status && f.status) value.status = f.status.stringValue;
+      value.uid = rec.id;
+      return value;
+    });
+  }
+  async function renderAdminList() {
+    const list = document.getElementById('napora-admin-list');
+    if (!list) return;
+    list.innerHTML = 'লোড হচ্ছে...';
+    let users;
+    try { users = await listAppUsers(); }
+    catch (e) { list.innerHTML = '<p style="color:#b91c1c">' + esc(e.message) + '</p>'; return; }
+    const order = { pending: 0, approved: 1, blocked: 2 };
+    users.sort((a, b) => (order[a.status] - order[b.status]) || String(a.name || '').localeCompare(String(b.name || '')));
+    if (!users.length) { list.innerHTML = '<p style="color:#64748b">এখনো কোনো ব্যবহারকারী রেজিস্ট্রেশন করেননি।</p>'; return; }
+    const statusLabel = { pending: '⏳ অপেক্ষমাণ', approved: '✅ অনুমোদিত', blocked: '🚫 বন্ধ' };
+    const statusColor = { pending: '#fef3c7;color:#92400e', approved: '#dcfce7;color:#166534', blocked: '#fee2e2;color:#991b1b' };
+    list.innerHTML = users.map(u => {
+      const isSelf = currentUser && u.uid === currentUser.uid;
+      const roleLabel = u.role === 'admin' ? 'এডমিন' : 'ব্যবহারকারী';
+      let buttons = '';
+      if (!isSelf) {
+        if (u.status !== 'approved') buttons += '<button data-action="approve" data-id="' + esc(u.uid) + '" style="padding:7px 12px;border:0;border-radius:9px;background:#059669;color:#fff;font-weight:700;font-size:13px;cursor:pointer">অনুমোদন দিন</button>';
+        if (u.status !== 'blocked') buttons += '<button data-action="block" data-id="' + esc(u.uid) + '" style="padding:7px 12px;border:0;border-radius:9px;background:#dc2626;color:#fff;font-weight:700;font-size:13px;cursor:pointer">বন্ধ করুন</button>';
+        if (u.role !== 'admin') buttons += '<button data-action="makeAdmin" data-id="' + esc(u.uid) + '" style="padding:7px 12px;border:1.5px solid #7c3aed;border-radius:9px;background:#fff;color:#7c3aed;font-weight:700;font-size:13px;cursor:pointer">এডমিন করুন</button>';
+        else buttons += '<button data-action="makeUser" data-id="' + esc(u.uid) + '" style="padding:7px 12px;border:1.5px solid #64748b;border-radius:9px;background:#fff;color:#475569;font-weight:700;font-size:13px;cursor:pointer">ব্যবহারকারী করুন</button>';
+        buttons += '<button data-action="delete" data-id="' + esc(u.uid) + '" style="padding:7px 12px;border:0;border-radius:9px;background:#f1f5f9;color:#64748b;font-weight:700;font-size:13px;cursor:pointer">মুছুন</button>';
+      } else {
+        buttons = '<span style="color:#94a3b8;font-size:12.5px">এটা আপনার নিজের অ্যাকাউন্ট</span>';
+      }
+      return '<div style="border:1.5px solid #e2e8f0;border-radius:14px;padding:13px 14px;margin-bottom:10px">' +
+        '<div style="display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin-bottom:3px">' +
+        '<b style="font-size:15.5px;color:#0f172a">' + esc(u.name || 'নাম নেই') + '</b>' +
+        '<span style="background:' + (statusColor[u.status] || '#f1f5f9;color:#475569') + ';border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700">' + esc(statusLabel[u.status] || u.status || '') + '</span>' +
+        '<span style="background:#ede9fe;color:#6d28d9;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700">' + roleLabel + '</span></div>' +
+        '<div style="color:#64748b;font-size:13px;margin-bottom:10px">' + esc(u.email || '') + '</div>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:7px">' + buttons + '</div></div>';
+    }).join('');
+  }
+  async function adminAction(uid, action) {
+    if (action === 'delete') {
+      if (!confirm('এই ব্যবহারকারীর প্রোফাইল মুছবেন? তিনি আবার লগইন করলে নতুন করে অনুমোদনের অপেক্ষায় যাবেন।')) return;
+      await fsCall('/appUsers/' + encodeURIComponent(uid), { method: 'DELETE' });
+      return;
+    }
+    const profile = await getAppUser(uid, false);
+    if (!profile) throw new Error('ব্যবহারকারী পাওয়া যায়নি।');
+    if (action === 'approve') profile.status = 'approved';
+    if (action === 'block') profile.status = 'blocked';
+    if (action === 'makeAdmin') { profile.role = 'admin'; profile.status = 'approved'; }
+    if (action === 'makeUser') profile.role = 'user';
+    await upsertAppUser(uid, profile, false);
+  }
+  function showBanner(msg) {
+    if (typeof document === 'undefined' || !document.body) return;
+    let bar = document.getElementById('napora-banner');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'napora-banner';
+      bar.setAttribute('style', 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:99998;width:min(94vw,560px);background:#fef2f2;color:#991b1b;border:1.5px solid #fca5a5;border-radius:14px;padding:11px 38px 11px 14px;font-size:13.5px;line-height:1.55;box-shadow:0 12px 32px rgba(0,0,0,.22);font-family:system-ui,sans-serif');
+      const x = document.createElement('button');
+      x.textContent = '×';
+      x.setAttribute('style', 'position:absolute;top:4px;right:8px;border:0;background:none;font-size:20px;color:#991b1b;cursor:pointer');
+      x.addEventListener('click', () => { bar.style.display = 'none'; });
+      const span = document.createElement('span');
+      span.id = 'napora-banner-text';
+      bar.appendChild(span); bar.appendChild(x);
+      document.body.appendChild(bar);
+    }
+    document.getElementById('napora-banner-text').textContent = msg;
+    bar.style.display = 'block';
+    clearTimeout(bar._timer);
+    bar._timer = setTimeout(() => { bar.style.display = 'none'; }, 16000);
+  }
+  function fsErrorMessage(status, data) {
+    const serverMsg = (data && data.error && data.error.message) || '';
+    if (status === 403)
+      return 'Firebase ডাটা ব্যবহারের অনুমতি দিচ্ছে না। Firestore-এর নতুন Rules বসিয়ে Publish করা হয়েছে কিনা দেখুন।';
+    if (status === 404)
+      return 'Firestore database পাওয়া যাচ্ছে না। Firebase-এ Firestore database তৈরি করা হয়েছে কিনা দেখুন।';
+    if (status === 429)
+      return 'আজকের ফ্রি ব্যবহারের সীমা শেষ হয়ে গেছে। আগামীকাল আবার চলবে।';
+    if (/exceeds|too large|maximum.*size/i.test(serverMsg))
+      return 'এই ডাটা বা ছবি বেশি বড়, তাই সেভ হয়নি। ছোট ছবি ব্যবহার করুন।';
+    return 'Firebase-এ সেভ বা লোড হয়নি' + (serverMsg ? ': ' + serverMsg : '। ইন্টারনেট সংযোগ দেখুন।');
+  }
+  async function fsRequest(path, options, retry, skipGate) {
+    if (!skipGate) await ensureAuth();
+    else if (!idToken || Date.now() >= tokenExp) await refreshToken();
+    options = options || {};
+    const headers = Object.assign({ 'content-type': 'application/json', 'authorization': 'Bearer ' + idToken }, options.headers || {});
+    let res;
+    try {
+      res = await origFetch(FS + path, Object.assign({}, options, { headers: headers }));
+    } catch (e) {
+      const msg = 'ইন্টারনেট সংযোগ পাওয়া যাচ্ছে না। সংযোগ দেখে আবার চেষ্টা করুন।';
+      showBanner(msg); throw new Error(msg);
+    }
+    if (res.status === 401 && retry !== false) {
+      idToken = null; tokenExp = 0;
+      await refreshToken();
+      return fsRequest(path, options, false, skipGate);
+    }
+    const data = await res.json().catch(() => ({}));
+    return { res: res, data: data };
+  }
+  async function fsCall(path, options, skipGate) {
+    const out = await fsRequest(path, options, true, skipGate);
+    if (!out.res.ok) {
+      const msg = fsErrorMessage(out.res.status, out.data);
+      if (!skipGate) showBanner(msg);
+      throw new Error(msg);
+    }
+    return out.data;
+  }
+  function parseDoc(doc) {
+    const id = decodeURIComponent(String(doc.name || '').split('/').pop());
+    const f = doc.fields || {};
+    let value = {};
+    try { value = JSON.parse((f.valueJson && f.valueJson.stringValue) || '{}'); } catch (e) {}
+    const createdAt = Number((f.createdAt && f.createdAt.integerValue) || 0);
+    return { id: id, value: value, _createdAt: createdAt };
+  }
+  function remember(collection, rec) {
+    metaCache.set(collection + '/' + rec.id, { createdAt: rec._createdAt || Date.now() });
+    return { id: rec.id, value: clone(rec.value) };
+  }
+  function fieldsFor(value, extra, collection) {
+    const json = JSON.stringify(value || {});
+    if (json.length > 900000) throw new Error('এই ডাটা বা ছবি বেশি বড়, তাই সেভ হয়নি। ছোট ছবি ব্যবহার করুন।');
+    const fields = {
+      valueJson: { stringValue: json },
+      updatedAt: { integerValue: String(Date.now()) }
+    };
+    if (extra && extra.createdAt) fields.createdAt = { integerValue: String(extra.createdAt) };
+    if (extra && extra.idem) fields.idem = { stringValue: String(extra.idem) };
+    if (collection === 'appUsers' && value) {
+      if (value.email) fields.email = { stringValue: String(value.email) };
+      if (value.role) fields.role = { stringValue: String(value.role) };
+      if (value.status) fields.status = { stringValue: String(value.status) };
+      if (value.uid) fields.uid = { stringValue: String(value.uid) };
+      if (value.name) fields.name = { stringValue: String(value.name) };
+    }
+    return fields;
+  }
+  async function getAppUser(uid, skipGate) {
+    const out = await fsRequest('/appUsers/' + encodeURIComponent(uid), { method: 'GET' }, true, skipGate !== false);
+    if (out.res.status === 404) return null;
+    if (!out.res.ok) throw new Error(fsErrorMessage(out.res.status, out.data));
+    const rec = parseDoc(out.data);
+    const f = out.data.fields || {};
+    const value = rec.value || {};
+    if (!value.email && f.email) value.email = f.email.stringValue;
+    if (!value.role && f.role) value.role = f.role.stringValue;
+    if (!value.status && f.status) value.status = f.status.stringValue;
+    if (!value.name && f.name) value.name = f.name.stringValue;
+    value.uid = rec.id;
+    return value;
+  }
+  async function upsertAppUser(uid, value, skipGate) {
+    const fields = fieldsFor(value, { createdAt: value.createdAt || Date.now() }, 'appUsers');
+    const masks = Object.keys(fields).map(k => 'updateMask.fieldPaths=' + encodeURIComponent(k)).join('&');
+    const data = await fsCall('/appUsers/' + encodeURIComponent(uid) + '?' + masks, {
+      method: 'PATCH', body: JSON.stringify({ fields: fields })
+    }, skipGate);
+    return parseDoc(data).value;
+  }
+  async function idemId(collection, key) {
+    const text = collection + '|' + key;
+    try {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+      return 'i' + Array.from(new Uint8Array(buf)).slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('');
+    } catch (e) {
+      let h = 2166136261;
+      for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+      return 'i' + (h >>> 0).toString(16) + text.length.toString(16);
+    }
+  }
+  function randomId() {
+    return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  }
+  async function listAll(collection) {
+    const records = [];
+    let pageToken = '';
+    for (let page = 0; page < 50; page++) {
+      const q = '?pageSize=300' + (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : '');
+      const data = await fsCall('/' + encodeURIComponent(collection) + q, { method: 'GET' });
+      (data.documents || []).forEach(doc => {
+        if (doc.fields && doc.fields.valueJson) records.push(parseDoc(doc));
+      });
+      pageToken = data.nextPageToken || '';
+      if (!pageToken) break;
+    }
+    records.sort((a, b) => (a._createdAt - b._createdAt) || (a.id < b.id ? -1 : 1));
+    return records.map(rec => remember(collection, rec));
+  }
+  async function handle(action, args) {
+    args = args || {};
+    const collection = args.collection;
+    if (action === 'records.collections') return { collections: [] };
+    if (!collection) throw new Error('collection নেই');
+    const base = '/' + encodeURIComponent(collection);
+    if (action === 'records.list') {
+      const records = await listAll(collection);
+      return { records: records, next_cursor: null };
+    }
+    if (action === 'records.create') {
+      const id = args.idempotency_key ? await idemId(collection, args.idempotency_key) : randomId();
+      const now = Date.now();
+      const out = await fsRequest(base + '?documentId=' + encodeURIComponent(id), {
+        method: 'POST',
+        body: JSON.stringify({ fields: fieldsFor(args.value, { createdAt: now, idem: args.idempotency_key || null }, collection) })
+      });
+      if (out.res.status === 409) {
+        const existing = await fsCall(base + '/' + encodeURIComponent(id), { method: 'GET' });
+        return remember(collection, parseDoc(existing));
+      }
+      if (!out.res.ok) {
+        const msg = fsErrorMessage(out.res.status, out.data);
+        showBanner(msg); throw new Error(msg);
+      }
+      return remember(collection, parseDoc(out.data));
+    }
+    if (action === 'records.replace' || action === 'records.put') {
+      const id = args.id || randomId();
+      const known = metaCache.has(collection + '/' + id);
+      const fields = fieldsFor(args.value, known ? null : { createdAt: Date.now() }, collection);
+      const masks = Object.keys(fields).map(k => 'updateMask.fieldPaths=' + encodeURIComponent(k)).join('&');
+      const data = await fsCall(base + '/' + encodeURIComponent(id) + '?' + masks, {
+        method: 'PATCH', body: JSON.stringify({ fields: fields })
+      });
+      const rec = parseDoc(data);
+      if (!rec._createdAt) rec._createdAt = (metaCache.get(collection + '/' + id) || {}).createdAt || Date.now();
+      return remember(collection, rec);
+    }
+    if (action === 'records.get') {
+      const out = await fsRequest(base + '/' + encodeURIComponent(args.id), { method: 'GET' });
+      if (out.res.status === 404) return null;
+      if (!out.res.ok) throw new Error(fsErrorMessage(out.res.status, out.data));
+      return remember(collection, parseDoc(out.data));
+    }
+    if (action === 'records.delete') {
+      const out = await fsRequest(base + '/' + encodeURIComponent(args.id), { method: 'DELETE' });
+      if (!out.res.ok && out.res.status !== 404) {
+        const msg = fsErrorMessage(out.res.status, out.data);
+        showBanner(msg); throw new Error(msg);
+      }
+      metaCache.delete(collection + '/' + args.id);
+      return { deleted: true };
+    }
+    throw new Error('অজানা action: ' + action);
   }
   window.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : (input && input.url) || '';
     const path = url.split('?')[0];
     const isActions = path === 'actions' || path === './actions' || path.endsWith('/actions');
-    if(!isActions) return origFetch(input, init);
-    try{
+    if (!isActions) return origFetch(input, init);
+    try {
       let body = init && init.body;
-      if(!body && input && typeof input.clone === 'function') body = await input.clone().text();
+      if (!body && input && typeof input.clone === 'function') body = await input.clone().text();
       const parsed = typeof body === 'string' ? JSON.parse(body) : body;
       const data = await handle(parsed.action, parsed.args);
-      return new Response(JSON.stringify({ data }), { status: 200, headers: { 'content-type': 'application/json' } });
-    }catch(e){
+      return new Response(JSON.stringify({ data: data }), { status: 200, headers: { 'content-type': 'application/json' } });
+    } catch (e) {
       return new Response(JSON.stringify({ error: String((e && e.message) || e) }), { status: 400, headers: { 'content-type': 'application/json' } });
     }
   };
