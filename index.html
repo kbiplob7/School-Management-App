@@ -2558,7 +2558,7 @@ thead .teacher-routine-teacher{
   }
   function grantAccess() {
     granted = true;
-    document.documentElement.classList.remove('napora-locked'); hideLogin(); showLogout(); showAdminButton(); showToolButtons();
+    document.documentElement.classList.remove('napora-locked'); hideLogin(); showLogout(); showAdminButton(); showToolButtons(); syncTeachers();
     const waiters = loginWaiters; loginWaiters = [];
     waiters.forEach(fn => fn());
   }
@@ -3321,6 +3321,31 @@ thead .teacher-routine-teacher{
     const out = await fsRequest('/photos/' + encodeURIComponent('photo-' + personId), { method: 'DELETE' });
     if (!out.res.ok && out.res.status !== 404) throw new Error(fsErrorMessage(out.res.status, out.data));
     delete photoMap[personId];
+  }
+
+  /* শিক্ষক-কর্মচারীর ২৫ জনের তালিকা: Firebase-এ না থাকলে লগইনের পর যোগ হবে, থাকলে দ্বিগুণ হবে না */
+  const TEACHER_SEED = [{"id": "639125b5-4c80-4b45-8031-91fa95e58c2a", "value": {"designation": "প্রধান শিক্ষক", "indexPdsId": "201428", "joinDate": "", "mobile": "01816801501", "mpoFirstDate": "2004-06-01", "name": "মো. জাহাঙ্গীর আলম", "shortName": "JAH", "subject": "প্রধান শিক্ষক", "type": "শিক্ষক"}}, {"id": "5a32ad0c-3d43-4a2b-aa97-f52219faeea3", "value": {"designation": "সহকারী প্রধান শিক্ষক", "indexPdsId": "102989", "joinDate": "", "mobile": "01716564158", "mpoFirstDate": "2005-08-01", "name": "মাহবুবুর রহমান", "shortName": "MHR", "subject": "সহকারী প্রধান শিক্ষক", "type": "শিক্ষক"}}, {"id": "teacher-ka-u", "value": {"designation": "সহকারী শিক্ষক", "email": "kbiplob7@gmail.com", "indexPdsId": "", "joinDate": "", "mobile": "", "name": "গাজী মো. কাইছার উদ্দিন", "shortName": "GKU", "subject": "ইংরেজি", "type": "শিক্ষক"}}, {"id": "teacher-sa-u", "value": {"designation": "সহকারী শিক্ষক", "indexPdsId": "5691894", "joinDate": "", "mobile": "", "mpoFirstDate": "2022-02-01", "name": "মু. সাইফুল উদ্দিন", "shortName": "SU", "subject": "ব্যবসায় শিক্ষা", "type": "শিক্ষক"}}, {"id": "teacher-sks", "value": {"designation": "সিনিয়র শিক্ষক", "indexPdsId": "1000427", "mobile": "01813599468", "mpoFirstDate": "2008-01-01", "name": "সজল কান্তি সুশীল", "shortName": "SKS", "subject": "কৃষি শিক্ষা", "type": "শিক্ষক"}}, {"id": "teacher-ap", "value": {"designation": "সহকারী শিক্ষক", "indexPdsId": "", "mobile": "01845800473", "name": "অপর্ণা প্রভা", "remarks": "যোগদানকৃত", "shortName": "AP", "subject": "জীববিজ্ঞান", "type": "শিক্ষক"}}, {"id": "staff-ar", "value": {"designation": "অফিস সহকারী-কাম-হিসাব সহকারী", "indexPdsId": "2028617", "mobile": "", "mpoFirstDate": "2010-07-01", "name": "মোহাম্মদ আবদুর রহিম", "shortName": "AR", "subject": "অফিস", "type": "কর্মচারী"}}, {"id": "staff-mh", "value": {"designation": "নিরাপত্তাকর্মী", "indexPdsId": "5682792", "mobile": "", "mpoFirstDate": "2022-02-01", "name": "মোহাম্মদ হোসেন", "shortName": "MH", "subject": "নিরাপত্তা", "type": "কর্মচারী"}}, {"id": "teacher-ih", "value": {"designation": "সহকারী শিক্ষক", "indexPdsId": "", "mobile": "", "name": "মুহাম্মদ ইকবাল হোসাইন", "remarks": "যোগদানকৃত", "shortName": "IH", "subject": "তথ্য ও যোগাযোগ প্রযুক্তি", "type": "শিক্ষক"}}, {"id": "teacher-lkd", "value": {"designation": "সহকারী শিক্ষক", "indexPdsId": "", "mobile": "01850372529", "name": "লকন কান্তি দাশ", "remarks": "যোগদানকৃত", "shortName": "LKD", "subject": "ইংরেজি", "type": "শিক্ষক"}}, {"id": "teacher-ba", "value": {"designation": "সিনিয়র শিক্ষক", "indexPdsId": "449030", "mobile": "01815725901", "mpoFirstDate": "2000-01-01", "name": "বেগম আনিছন্নেছা", "shortName": "BA", "subject": "বাংলা", "type": "শিক্ষক"}}, {"id": "teacher-pkd", "value": {"designation": "সহকারী শিক্ষক", "indexPdsId": "448688", "mobile": "", "mpoFirstDate": "2001-06-04", "name": "প্রকাশ কান্তি দাশ", "shortName": "PKD", "subject": "হিন্দু ধর্ম", "type": "শিক্ষক"}}, {"id": "teacher-ma", "value": {"designation": "সহকারী শিক্ষক", "indexPdsId": "", "mobile": "", "name": "মোঃ মুহিদুল আলম", "remarks": "যোগদানকৃত", "shortName": "MA", "subject": "ভৌত বিজ্ঞান", "type": "শিক্ষক"}}, {"id": "teacher-srd", "value": {"designation": "ট্রেড ইন্সট্রাক্টর", "indexPdsId": "1010234", "mobile": "", "mpoFirstDate": "2008-09-01", "name": "সুপ্রিয়া রানী দেব", "shortName": "SRD", "subject": "সমাজ বিজ্ঞান", "type": "শিক্ষক"}}, {"id": "staff-jh", "value": {"designation": "নৈশ প্রহরী", "indexPdsId": "629846", "mobile": "", "mpoFirstDate": "1995-11-01", "name": "জাকের হোসেন", "shortName": "JH", "subject": "নিরাপত্তা", "type": "কর্মচারী"}}, {"id": "teacher-lm", "value": {"designation": "গ্রন্থাগারিক", "indexPdsId": "1104625", "mobile": "01847552073", "mpoFirstDate": "2017-02-01", "name": "লিপু মল্লিক", "shortName": "LM", "subject": "গ্রন্থাগারিক ও তথ্য বিজ্ঞান", "type": "শিক্ষক"}}, {"id": "teacher-dks", "value": {"designation": "সিনিয়র শিক্ষক", "indexPdsId": "1040211", "mobile": "01814313140", "mpoFirstDate": "2009-11-01", "name": "দোলন কান্তি সুশীল", "shortName": "DKS", "subject": "শারীরিক শিক্ষা", "type": "শিক্ষক"}}, {"id": "teacher-nk", "value": {"designation": "সিনিয়র শিক্ষক", "indexPdsId": "1032179", "mobile": "01815355518", "mpoFirstDate": "2007-01-01", "name": "নাছরীন খানম", "shortName": "NK", "subject": "সামাজিক বিজ্ঞান", "type": "শিক্ষক"}}, {"id": "teacher-ms", "value": {"designation": "সিনিয়র শিক্ষক", "indexPdsId": "448278", "mobile": "01687857545", "mpoFirstDate": "2002-02-01", "name": "মোহাম্মদ সোলাইমান", "shortName": "MS", "subject": "ইসলাম ধর্ম", "type": "শিক্ষক"}}, {"id": "teacher-td", "value": {"designation": "সহকারী শিক্ষক", "indexPdsId": "", "mobile": "01815132738", "name": "টিটু দাশ", "remarks": "যোগদানকৃত", "shortName": "TD", "subject": "গণিত", "type": "শিক্ষক"}}, {"id": "staff-hb", "value": {"designation": "আয়া", "indexPdsId": "5683004", "mobile": "", "mpoFirstDate": "2022-09-01", "name": "হুমাইরা বেগম", "shortName": "HB", "subject": "আয়া", "type": "কর্মচারী"}}, {"id": "vacant-home-science", "value": {"designation": "সহকারী শিক্ষক", "email": "", "indexPdsId": "", "joinDate": "", "mobile": "", "mpoCurrentDate": "", "mpoFirstDate": "", "name": "শূন্য", "remarks": "শূন্য পদ", "shortName": "", "subject": "গার্হস্থ্য বিজ্ঞান", "type": "শূন্য পদ"}}, {"id": "vacant-arts", "value": {"designation": "সহকারী শিক্ষক", "email": "", "indexPdsId": "", "joinDate": "", "mobile": "", "mpoCurrentDate": "", "mpoFirstDate": "", "name": "শূন্য", "remarks": "শূন্য পদ", "shortName": "", "subject": "চারু ও কারু", "type": "শূন্য পদ"}}, {"id": "vacant-cleaner", "value": {"designation": "পরিচ্ছন্নতাকর্মী", "email": "", "indexPdsId": "", "joinDate": "", "mobile": "", "mpoCurrentDate": "", "mpoFirstDate": "", "name": "শূন্য", "remarks": "শূন্য পদ", "shortName": "", "subject": "", "type": "শূন্য পদ"}}, {"id": "vacant-office-assistant", "value": {"designation": "অফিস সহায়ক", "email": "", "indexPdsId": "", "joinDate": "", "mobile": "", "mpoCurrentDate": "", "mpoFirstDate": "", "name": "শূন্য", "remarks": "শূন্য পদ", "shortName": "", "subject": "", "type": "শূন্য পদ"}}];
+  let teacherSyncDone = false;
+  async function syncTeachers() {
+    if (teacherSyncDone) return;
+    teacherSyncDone = true;
+    try {
+      const existing = await listAll('teachers');
+      const keyOf = v => [v.name || '', v.subject || '', v.designation || ''].join('|').replace(/\s+/g, ' ').trim();
+      const haveKeys = new Set(existing.map(r => keyOf(r.value || {})));
+      const haveIds = new Set(existing.map(r => r.id));
+      let added = 0;
+      for (const t of TEACHER_SEED) {
+        if (haveIds.has(t.id) || haveKeys.has(keyOf(t.value))) continue;
+        const fields = fieldsFor(t.value, { createdAt: Date.now() }, 'teachers');
+        const masks = Object.keys(fields).map(k => 'updateMask.fieldPaths=' + encodeURIComponent(k)).join('&');
+        await fsCall('/teachers/' + encodeURIComponent(t.id) + '?' + masks, {
+          method: 'PATCH', body: JSON.stringify({ fields: fields })
+        });
+        added++;
+      }
+      if (added > 0) showBanner('শিক্ষক-কর্মচারীর তালিকা থেকে ' + added + ' জন Firebase-এ যোগ হয়েছে। পেজ রিলোড করলে তালিকায় দেখাবে।');
+    } catch (e) {}
   }
   window.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : (input && input.url) || '';
