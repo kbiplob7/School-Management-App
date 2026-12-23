@@ -7237,6 +7237,275 @@ async function downloadOnPad(settings, title, bodyHtml, filename) {
   downloadText(filename, sharedPadHtml(settings, title, bodyHtml + padSignatureHtml(settings, sigData), { logoData }));
 }
 var makeTableHtml = (headers, rows) => `<table><thead><tr>${headers.map((h) => `<th>${escHtml(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${escHtml(c)}</td>`).join("")}</tr>`).join("") || "<tr><td>কোনো তথ্য নেই।</td></tr>"}</tbody></table>`;
+function papersOfCalc(c, highest) {
+  const out = [];
+  (c?.rows || []).forEach((r) => {
+    (r.details || []).forEach((d) => {
+      const sub = d.subject;
+      const pct = sub.fullMarks ? d.total / sub.fullMarks * 100 : 0;
+      const gp = gradeOf(pct);
+      const failed = d.absent || d.partFailed.cq || d.partFailed.mcq || d.partFailed.practical || d.complete && d.total < (sub.passMarks || passThreshold(sub.fullMarks));
+      out.push({
+        id: sub.id,
+        code: sub.code,
+        name: sub.name,
+        full: sub.fullMarks,
+        cqFull: sub.cq,
+        mcqFull: sub.mcq,
+        pracFull: sub.practical,
+        cq: d.cq,
+        mcq: d.mcq,
+        practical: d.practical,
+        total: d.total,
+        complete: d.complete,
+        absent: !!d.absent,
+        legacy: !!d.legacy,
+        optional: !!r.optional,
+        highest: highest ? highest[sub.id] : undefined,
+        grade: !d.complete ? "—" : failed ? "F" : gp[0],
+        point: !d.complete || failed ? 0 : gp[1],
+        failed: !!(d.complete && failed),
+        partFailed: d.partFailed || {}
+      });
+    });
+  });
+  return out;
+}
+function highestOfCalcs(calcs) {
+  const h = {};
+  (calcs || []).forEach((c) => {
+    (c?.rows || []).forEach((r) => (r.details || []).forEach((d) => {
+      if (d.complete && !d.absent)
+        h[d.subject.id] = Math.max(h[d.subject.id] == null ? -1 : h[d.subject.id], d.total);
+    }));
+  });
+  return h;
+}
+function passFailCounts(c) {
+  const comp = (c?.rows || []).filter((r) => !r.optional);
+  return {
+    pass: comp.filter((r) => r.complete && !r.failed).length,
+    fail: comp.filter((r) => r.complete && r.failed).length,
+    total: comp.length
+  };
+}
+var ordinalBn = (n) => {
+  const x = Number(n);
+  if (!x)
+    return "—";
+  return bn(x) + (x === 1 ? "ম" : x === 2 ? "য়" : x === 3 ? "য়" : x === 4 ? "র্থ" : "তম");
+};
+var GRADE_SCALE_ROWS = [
+  ["A+", "৮০-১০০", "৫.০০"],
+  ["A", "৭০-৭৯", "৪.০০"],
+  ["A-", "৬০-৬৯", "৩.৫০"],
+  ["B", "৫০-৫৯", "৩.০০"],
+  ["C", "৪০-৪৯", "২.০০"],
+  ["D", "৩৩-৩৯", "১.০০"],
+  ["F", "০-৩২", "০.০০"]
+];
+function TranscriptDoc(props) {
+  const { settings, title, exam, year, student, cls, sectionText, division, papers, summary, comment } = props;
+  const v = student?.value || student || {};
+  const comp = (papers || []).filter((p) => !p.optional);
+  const opt = (papers || []).filter((p) => p.optional);
+  const sm = summary || {};
+  const bandBg = sm.failed ? "#b3261e" : sm.incomplete ? "#b45309" : "#047857";
+  const partCell = (p, key, fullKey) => {
+    if (!p[fullKey])
+      return "—";
+    if (p.absent || p.legacy || p[key] == null)
+      return "—";
+    const red = p.partFailed && p.partFailed[key];
+    return /* @__PURE__ */ React.createElement("span", {
+      style: red ? { color: "#b3261e", fontWeight: 800 } : undefined
+    }, bn(p[key]));
+  };
+  const paperTable = (list, totalRow) => {
+    const sum = (k) => list.reduce((a, p) => a + (Number(p[k]) || 0), 0);
+    const partSum = (k, fk) => list.some((p) => p[fk] > 0 && !p.legacy && p[k] != null) ? bn(list.reduce((a, p) => a + (p.legacy ? 0 : Number(p[k]) || 0), 0)) : "—";
+    return /* @__PURE__ */ React.createElement("div", {
+      className: "overflow-x-auto"
+    }, /* @__PURE__ */ React.createElement("table", {
+      className: "doc-table",
+      style: { minWidth: 680, width: "100%" }
+    }, /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", {
+      style: { background: "#1d4ed8" }
+    }, ["কোড", "বিষয়", "পূর্ণমান", "সৃজনশীল", "বহুনির্বাচনি", "ব্যবহারিক", "মোট নম্বর", "সর্বোচ্চ", "জিপি", "গ্রেড"].map((h) => /* @__PURE__ */ React.createElement("th", {
+      key: h,
+      style: { background: "#1d4ed8", color: "#fff", borderColor: "#1e40af", whiteSpace: "nowrap" }
+    }, h)))), /* @__PURE__ */ React.createElement("tbody", null, list.map((p, i) => /* @__PURE__ */ React.createElement("tr", {
+      key: p.id || i
+    }, /* @__PURE__ */ React.createElement("td", {
+      className: "font-bold"
+    }, p.code ? bn(p.code) : "—"), /* @__PURE__ */ React.createElement("td", {
+      className: `font-semibold ${nameCls}`
+    }, p.name), /* @__PURE__ */ React.createElement("td", null, bn(p.full)), /* @__PURE__ */ React.createElement("td", null, partCell(p, "cq", "cqFull")), /* @__PURE__ */ React.createElement("td", null, partCell(p, "mcq", "mcqFull")), /* @__PURE__ */ React.createElement("td", null, partCell(p, "practical", "pracFull")), /* @__PURE__ */ React.createElement("td", {
+      className: "font-bold",
+      style: p.failed ? { color: "#b3261e" } : undefined
+    }, p.absent ? "অনুপস্থিত" : p.complete ? bn(p.total) : "—"), /* @__PURE__ */ React.createElement("td", null, p.highest == null ? "—" : bn(p.highest)), /* @__PURE__ */ React.createElement("td", null, p.complete ? bn(Number(p.point || 0).toFixed(2)) : "—"), /* @__PURE__ */ React.createElement("td", {
+      className: "font-bold",
+      style: { color: p.failed ? "#b3261e" : "#1d4ed8", fontSize: "1.02rem" }
+    }, p.grade))), totalRow && /* @__PURE__ */ React.createElement("tr", {
+      style: { background: "#eff6ff", fontWeight: 800 }
+    }, /* @__PURE__ */ React.createElement("td", {
+      colSpan: 2
+    }, "মোট (আবশ্যিক)"), /* @__PURE__ */ React.createElement("td", null, bn(sm.compFull != null ? sm.compFull : sum("full"))), /* @__PURE__ */ React.createElement("td", null, partSum("cq", "cqFull")), /* @__PURE__ */ React.createElement("td", null, partSum("mcq", "mcqFull")), /* @__PURE__ */ React.createElement("td", null, partSum("practical", "pracFull")), /* @__PURE__ */ React.createElement("td", null, bn(sm.compTotal != null ? sm.compTotal : sum("total"))), /* @__PURE__ */ React.createElement("td", null, sm.branchHighest ? bn(sm.branchHighest) : "—"), /* @__PURE__ */ React.createElement("td", null, sm.incomplete ? "—" : bn(Number(sm.gpa || 0).toFixed(2))), /* @__PURE__ */ React.createElement("td", {
+      style: { color: sm.failed ? "#b3261e" : "#1d4ed8" }
+    }, sm.grade || "—")))));
+  };
+  const info = [
+    ["নাম", v.name || "—"],
+    ["রোল নম্বর", bn(v.roll || "—")],
+    ["পিতার নাম", v.father || v.guardian || "—"],
+    ["শাখা", sectionText || "—"],
+    ["মাতার নাম", v.mother || "—"],
+    ["বিভাগ", division || v.group || "সাধারণ"],
+    ["শ্রেণি", cls || v.className || "—"],
+    ["শিক্ষাবর্ষ", bn(v.session || year || "—")],
+    ["শিক্ষার্থী আইডি", bn(v.studentId || v.regNo || "—")],
+    ["জন্ম তারিখ", v.dob ? fmtDate(v.dob) : "—"]
+  ];
+  return /* @__PURE__ */ React.createElement("div", {
+    className: "a4-page marksheet-doc",
+    style: {
+      position: "relative",
+      overflow: "hidden",
+      border: "2px solid #0f766e",
+      background: "#fff"
+    }
+  }, /* @__PURE__ */ React.createElement("img", {
+    src: logoUrl,
+    alt: "",
+    "aria-hidden": "true",
+    className: "pointer-events-none",
+    style: {
+      position: "absolute",
+      left: "50%",
+      top: "52%",
+      transform: "translate(-50%,-50%)",
+      width: 340,
+      maxWidth: "70%",
+      opacity: 0.06
+    }
+  }), /* @__PURE__ */ React.createElement("div", {
+    style: { position: "relative" }
+  }, /* @__PURE__ */ React.createElement(PadHeader, {
+    settings,
+    compact: true
+  }), /* @__PURE__ */ React.createElement("p", {
+    className: "text-center mt-3"
+  }, /* @__PURE__ */ React.createElement("span", {
+    style: {
+      display: "inline-block",
+      background: "#1d4ed8",
+      color: "#fff",
+      fontWeight: 800,
+      borderRadius: 8,
+      padding: ".35rem 1.1rem"
+    }
+  }, title || "একাডেমিক ট্রান্সক্রিপ্ট")), /* @__PURE__ */ React.createElement("p", {
+    className: `text-center font-bold mt-2 ${nameCls}`,
+    style: { color: "#b3261e", fontSize: "1.05rem" }
+  }, exam, " — ", bn(year)), /* @__PURE__ */ React.createElement("div", {
+    className: "flex flex-wrap gap-4 items-start mt-4"
+  }, /* @__PURE__ */ React.createElement("div", {
+    className: "flex-1 min-w-[260px] grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm"
+  }, info.map(([l, val]) => /* @__PURE__ */ React.createElement("p", {
+    key: l,
+    className: nameCls
+  }, /* @__PURE__ */ React.createElement("span", {
+    style: { color: "#475569" }
+  }, l, ":"), " ", /* @__PURE__ */ React.createElement("b", null, val)))), /* @__PURE__ */ React.createElement("table", {
+    className: "doc-table",
+    style: { fontSize: ".72rem", width: 150 }
+  }, /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", null, ["গ্রেড", "নম্বর (%)", "পয়েন্ট"].map((h) => /* @__PURE__ */ React.createElement("th", {
+    key: h,
+    style: { background: "#14532d", color: "#fff", padding: "2px 5px" }
+  }, h)))), /* @__PURE__ */ React.createElement("tbody", null, GRADE_SCALE_ROWS.map((r) => /* @__PURE__ */ React.createElement("tr", {
+    key: r[0]
+  }, r.map((c, i) => /* @__PURE__ */ React.createElement("td", {
+    key: i,
+    style: { padding: "1px 5px", textAlign: "center" }
+  }, c)))))), /* @__PURE__ */ React.createElement("div", {
+    className: "flex flex-col items-center gap-2"
+  }, student && student.id ? /* @__PURE__ */ React.createElement(StudentPhoto, {
+    student,
+    width: 76,
+    className: "photo-box-doc"
+  }) : /* @__PURE__ */ React.createElement(PhotoBox, {
+    name: v.name || "শিক্ষার্থী",
+    width: 76,
+    className: "photo-box-doc"
+  }), /* @__PURE__ */ React.createElement(Qr, {
+    text: `${v.name || ""}|${cls || ""}|${sectionText || ""}|রোল ${v.roll || ""}|${exam} ${year}|GPA ${sm.gpa != null ? Number(sm.gpa).toFixed(2) : ""}`
+  }))), /* @__PURE__ */ React.createElement("p", {
+    className: "font-bold mt-5 mb-2",
+    style: { color: "#14532d", borderLeft: "4px solid #1d4ed8", paddingLeft: 8 }
+  }, "বিষয়ভিত্তিক নম্বর"), paperTable(comp, true), opt.length > 0 && /* @__PURE__ */ React.createElement("div", {
+    className: "mt-5"
+  }, /* @__PURE__ */ React.createElement("p", {
+    className: "font-bold mb-2",
+    style: { color: "#14532d", borderLeft: "4px solid #d97706", paddingLeft: 8 }
+  }, "অতিরিক্ত / ঐচ্ছিক বিষয় (৪র্থ বিষয়)"), paperTable(opt, false), /* @__PURE__ */ React.createElement("p", {
+    className: "text-sm mt-2 rounded-lg px-3 py-2",
+    style: { background: "#fffbeb", border: "1px solid #fcd34d" }
+  }, "বি.দ্র.: অতিরিক্ত/ঐচ্ছিক বিষয়ের নম্বর আবশ্যিক মোট নম্বরে যোগ হয়নি; জিপিএ নির্ধারণে এই বিষয়ে ২.০০-এর বেশি পয়েন্ট বোনাস হিসেবে যোগ হয়েছে। এই বিষয়ে ফেল হলেও সামগ্রিক ফলাফল ফেল হয় না।")), /* @__PURE__ */ React.createElement("div", {
+    className: "flex flex-wrap items-stretch mt-5 rounded-xl overflow-hidden text-center",
+    style: { border: `1.5px solid ${bandBg}` }
+  }, /* @__PURE__ */ React.createElement("div", {
+    className: "px-4 py-3 font-bold text-white flex items-center",
+    style: { background: bandBg, fontSize: "1.05rem" }
+  }, sm.failed ? "✗ অনুত্তীর্ণ" : sm.incomplete ? "অসম্পূর্ণ" : "✓ উত্তীর্ণ"), [
+    ["গ্রেড", sm.grade || "—"],
+    ["জিপিএ", sm.incomplete ? "—" : bn(Number(sm.gpa || 0).toFixed(2))],
+    ["শাখায় মেধা", sm.branchRank ? `${ordinalBn(sm.branchRank)} (${bn(sm.branchTotal || "—")} জনের মধ্যে)` : "—"],
+    ["সম্মিলিত মেধা", sm.combinedRank ? `${ordinalBn(sm.combinedRank)} (${bn(sm.combinedTotal || "—")} জনের মধ্যে)` : "—"]
+  ].map(([l, val]) => /* @__PURE__ */ React.createElement("div", {
+    key: l,
+    className: "flex-1 min-w-[120px] px-2 py-2",
+    style: { background: "#f0fdf4" }
+  }, /* @__PURE__ */ React.createElement("p", {
+    className: "text-xs font-bold",
+    style: { color: "#475569" }
+  }, l), /* @__PURE__ */ React.createElement("p", {
+    className: "font-bold",
+    style: { color: "#14532d" }
+  }, val)))), /* @__PURE__ */ React.createElement("div", {
+    className: "grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3 text-center"
+  }, [
+    [
+      sm.compFull ? `${bn(sm.compFull ? Math.round((sm.compTotal || 0) / sm.compFull * 1000) / 10 : 0)}%` : "—",
+      `প্রাপ্ত নম্বর (আবশ্যিক) ${bn(sm.compTotal || 0)} / ${bn(sm.compFull || 0)}`
+    ],
+    [`${bn(sm.passCount || 0)} / ${bn(sm.subjectCount || 0)}`, "পাশ করা বিষয়"],
+    [bn(sm.failCount || 0), "ফেল করা বিষয়"],
+    [`${bn(sm.total || 0)} / ${bn(sm.fullTotal || 0)}`, "মোট নম্বর (ঐচ্ছিকসহ)"]
+  ].map(([val, l]) => /* @__PURE__ */ React.createElement("div", {
+    key: l,
+    className: "rounded-xl px-2 py-3",
+    style: { background: "#f8fafc", border: "1px solid #e2e8f0" }
+  }, /* @__PURE__ */ React.createElement("p", {
+    className: "serif font-bold text-lg",
+    style: { color: l === "ফেল করা বিষয়" && (sm.failCount || 0) > 0 ? "#b3261e" : "#1d4ed8" }
+  }, val), /* @__PURE__ */ React.createElement("p", {
+    className: "text-xs font-bold",
+    style: { color: "#64748b" }
+  }, l)))), comment && /* @__PURE__ */ React.createElement("p", {
+    className: `mt-4 text-sm ${nameCls}`
+  }, /* @__PURE__ */ React.createElement("b", null, "মন্তব্য:"), " ", comment), /* @__PURE__ */ React.createElement("div", {
+    className: "flex flex-wrap justify-between items-end gap-6 mt-12 text-sm"
+  }, /* @__PURE__ */ React.createElement(SignatureBox, {
+    label: "শ্রেণি শিক্ষকের স্বাক্ষর"
+  }), /* @__PURE__ */ React.createElement(SignatureBox, {
+    label: "অভিভাবকের স্বাক্ষর"
+  }), /* @__PURE__ */ React.createElement(HeadSignature, {
+    settings
+  })), /* @__PURE__ */ React.createElement("p", {
+    className: "text-center text-xs mt-8",
+    style: { color: "#64748b" }
+  }, "✓ কম্পিউটার থেকে তৈরি ফলাফল")));
+}
 function ResultsExtras(props) {
   const [tab, setTab] = useState("panel");
   return /* @__PURE__ */ React.createElement("div", {
@@ -7321,6 +7590,22 @@ function ResultPanel({ students, classes, results, settings }) {
       };
     });
     const ranks = meritRanks(entries.map((e) => ({ id: e.s.id, gpa: e.gpa, total: e.total, eligible: e.complete && e.passed })));
+    const highestMap = highestOfCalcs(entries.map((e) => e.calc));
+    const allPool = (students || []).filter((s) => s.value.className === cls);
+    const combinedRanks = meritRanks(allPool.map((s) => {
+      const srecs = keys.flatMap((key) => {
+        const [ex, yr] = key.split("|");
+        return (results || []).filter((r) => String(r.value.exam || "") === ex && String(r.value.year || "") === yr && r.value.className === cls && (!r.value.section || r.value.section === s.value.section));
+      });
+      const cs = srecs.map((r) => calcMarks(resultSubjectsOf(r), r.value.marks?.[s.id] || {}, s, cls, r.value.division || r.value.group || sectionDivision(classes, cls, s.value.section)));
+      const n = Math.max(1, cs.length);
+      return {
+        id: s.id,
+        gpa: cs.reduce((a, c) => a + c.gpa, 0) / n,
+        total: cs.reduce((a, c) => a + c.total, 0) / n,
+        eligible: cs.length > 0 && cs.every((c) => c.passed)
+      };
+    }));
     const byMerit = [...entries].sort((a, b) => (ranks[a.s.id] || 999) - (ranks[b.s.id] || 999) || b.total - a.total);
     const ordered = sortBy === "roll" ? entries : byMerit;
     const fmtLabel = RESULT_FORMATS.find((f) => f[0] === format)?.[1] || format;
@@ -7336,31 +7621,83 @@ function ResultPanel({ students, classes, results, settings }) {
     if (!recs.length) {
       headers = ["বার্তা"];
       rows = [["বাছাই করা পরীক্ষা/শ্রেণি/শাখার কোনো সেভ করা ফলাফল পাওয়া যায়নি।"]];
-    } else if (format === "transcript") {
-      const e = entries.find((x) => x.s.id === effStudentId) || entries[0];
-      headers = ["পরীক্ষা", "বিষয়", "পূর্ণমান", "প্রাপ্ত নম্বর", "গ্রেড", "জিপি"];
-      if (e)
-        e.calcs.forEach((c, ci) => c.rows.forEach((r) => rows.push([
-          examLabel(keys[ci] || ""),
-          r.name + (r.optional ? " (ঐচ্ছিক)" : ""),
-          bn(r.fullMarks),
-          r.absent ? "অনুপস্থিত" : r.complete ? bn(r.mark) : "—",
-          r.grade,
-          r.complete ? bn(r.point.toFixed(2)) : "—"
-        ])));
-      if (e)
-        rows.push(["সারাংশ", `${e.s.value.name} · রোল ${bn(e.s.value.roll)}`, "", `মোট ${bn(Math.round(e.total))}`, e.status, `GPA ${bn(e.gpa.toFixed(2))}${ranks[e.s.id] ? ` · মেধাক্রম ${bn(ranks[e.s.id])}` : ""}`]);
-    } else if (format === "allTranscripts") {
-      headers = ["রোল", "শিক্ষার্থী", "বিষয়", "পূর্ণমান", "প্রাপ্ত নম্বর", "গ্রেড", "জিপি"];
-      ordered.forEach((e) => e.calc?.rows.forEach((r) => rows.push([
-        bn(e.s.value.roll),
-        e.s.value.name,
-        r.name + (r.optional ? " (ঐচ্ছিক)" : ""),
-        bn(r.fullMarks),
-        r.absent ? "অনুপস্থিত" : r.complete ? bn(r.mark) : "—",
-        r.grade,
-        r.complete ? bn(r.point.toFixed(2)) : "—"
-      ])));
+    } else if (format === "transcript" || format === "allTranscripts") {
+      const partCell = (p, k, fk) => !p[fk] || p.legacy || p.absent || p[k] == null ? "—" : bn(p[k]);
+      const paperRow = (e, c, ci, p) => [
+        ...format === "transcript" ? [examLabel(keys[ci] || "")] : [bn(e.s.value.roll), e.s.value.name],
+        p.code ? bn(p.code) : "—",
+        p.name + (p.optional ? " (অতিরিক্ত/ঐচ্ছিক)" : ""),
+        bn(p.full),
+        partCell(p, "cq", "cqFull"),
+        partCell(p, "mcq", "mcqFull"),
+        partCell(p, "practical", "pracFull"),
+        p.absent ? "অনুপস্থিত" : p.complete ? bn(p.total) : "—",
+        p.highest == null ? "—" : bn(p.highest),
+        p.complete ? bn(Number(p.point || 0).toFixed(2)) : "—",
+        p.grade
+      ];
+      const summaryRows = (e) => {
+        const pf = passFailCounts(e.calc);
+        const comp = (e.calc?.rows || []).filter((r) => !r.optional);
+        const compTotal = comp.reduce((a, r) => a + r.mark, 0);
+        const compFull = comp.reduce((a, r) => a + r.fullMarks, 0);
+        const head = format === "transcript" ? ["সারাংশ"] : ["", e.s.value.name];
+        rows.push([
+          ...head,
+          "",
+          `${e.s.value.name} · রোল ${bn(e.s.value.roll)}`,
+          bn(compFull),
+          "",
+          "",
+          "",
+          `${bn(compTotal)} (আবশ্যিক) · মোট ${bn(Math.round(e.total))}`,
+          "",
+          `GPA ${bn(e.gpa.toFixed(2))}`,
+          e.status
+        ]);
+        rows.push([
+          ...format === "transcript" ? ["মেধা ও পাশ-ফেল"] : ["", e.s.value.name],
+          "",
+          `শাখায় মেধা: ${ranks[e.s.id] ? ordinalBn(ranks[e.s.id]) + " (" + bn(pool.length) + " জনের মধ্যে)" : "—"} · সম্মিলিত মেধা: ${combinedRanks[e.s.id] ? ordinalBn(combinedRanks[e.s.id]) + " (" + bn(allPool.length) + " জনের মধ্যে)" : "—"} · পাশ করা বিষয়: ${bn(pf.pass)}/${bn(pf.total)} · ফেল করা বিষয়: ${bn(pf.fail)}`,
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ]);
+      };
+      headers = [
+        ...format === "transcript" ? ["পরীক্ষা"] : ["রোল", "শিক্ষার্থী"],
+        "কোড",
+        "বিষয়",
+        "পূর্ণমান",
+        "সৃজনশীল",
+        "বহুনির্বাচনি",
+        "ব্যবহারিক",
+        "মোট নম্বর",
+        "সর্বোচ্চ",
+        "জিপি",
+        "গ্রেড"
+      ];
+      if (format === "transcript") {
+        const e = entries.find((x) => x.s.id === effStudentId) || entries[0];
+        if (e) {
+          e.calcs.forEach((c, ci) => {
+            const ps = papersOfCalc(c, highestMap).sort((a, b) => (a.optional ? 1 : 0) - (b.optional ? 1 : 0));
+            ps.forEach((p) => rows.push(paperRow(e, c, ci, p)));
+          });
+          summaryRows(e);
+        }
+      } else {
+        ordered.forEach((e) => {
+          const ps = papersOfCalc(e.calc, highestMap).sort((a, b) => (a.optional ? 1 : 0) - (b.optional ? 1 : 0));
+          ps.forEach((p) => rows.push(paperRow(e, e.calc, 0, p)));
+          summaryRows(e);
+        });
+      }
     } else if (format === "tabulation") {
       headers = ["রোল", "শিক্ষার্থী", ...gradeRows.map((r) => r.name), "মোট", "GPA", "গ্রেড", "মেধাক্রম"];
       ordered.forEach((e) => rows.push([
@@ -11650,6 +11987,20 @@ function Results({ students, classes, results, attendance, settings, publishedRe
     total: calcs[s.id]?.total || 0,
     eligible: !!calcs[s.id]?.passed
   })));
+  const highestMap = highestOfCalcs(classStudents.map((s) => calcs[s.id]));
+  const branchHighestTotal = classStudents.reduce((a, s) => Math.max(a, calcs[s.id]?.complete ? calcs[s.id].total : 0), 0);
+  const allClassStudents = students.filter((s) => s.value.className === cls);
+  const combinedRanks = meritRanks(allClassStudents.map((s) => {
+    if (s.value.section === section) {
+      const c2 = calcs[s.id];
+      return { id: s.id, gpa: c2?.gpa || 0, total: c2?.total || 0, eligible: !!c2?.passed };
+    }
+    const rec = findRecord(exam, year, cls, s.value.section);
+    if (!rec)
+      return { id: s.id, gpa: 0, total: 0, eligible: false };
+    const c = calcMarks(resultSubjectsOf(rec), rec.value.marks?.[s.id] || {}, s, cls, rec.value.division || rec.value.group || sectionDivision(classes, cls, s.value.section));
+    return { id: s.id, gpa: c.gpa, total: c.total, eligible: c.passed };
+  }));
   const setMarkPart = (sid, sub, part, v) => {
     const full = sub[part];
     const num = v === "" ? "" : Math.max(0, Math.min(full, Number(toEn(v)) || 0));
@@ -11749,21 +12100,47 @@ function Results({ students, classes, results, attendance, settings, publishedRe
           studentId: s.id,
           studentCode: s.value.studentId || s.value.regNo || "",
           name: s.value.name,
-          subjects: c.rows.map((r) => ({
-            code: r.codes.join("+"),
-            name: r.name,
-            fullMarks: r.fullMarks,
-            mark: r.complete ? r.mark : 0,
-            grade: r.grade,
-            point: r.point,
-            optional: r.optional
+          father: s.value.father || s.value.guardian || "",
+          mother: s.value.mother || "",
+          dob: s.value.dob || "",
+          session: s.value.session || "",
+          subjects: papersOfCalc(c, highestMap).map((p) => ({
+            code: p.code,
+            name: p.name,
+            fullMarks: p.full,
+            cqFull: p.cqFull,
+            mcqFull: p.mcqFull,
+            pracFull: p.pracFull,
+            cq: p.cq,
+            mcq: p.mcq,
+            practical: p.practical,
+            mark: p.complete ? p.total : 0,
+            highest: p.highest == null ? null : p.highest,
+            grade: p.grade,
+            point: p.point,
+            optional: p.optional,
+            absent: p.absent,
+            complete: p.complete,
+            failed: p.failed
           })),
           total: c.total,
           fullTotal: c.fullTotal,
           gpa: c.incomplete ? 0 : Number(c.gpa.toFixed(2)),
+          compTotal: c.rows.filter((r) => !r.optional).reduce((a, r) => a + r.mark, 0),
+          compFull: c.rows.filter((r) => !r.optional).reduce((a, r) => a + r.fullMarks, 0),
           grade: c.grade,
           status: c.status,
           meritRank: ranks[s.id] || null,
+          branchRank: ranks[s.id] || null,
+          branchTotal: classStudents.length,
+          combinedRank: combinedRanks[s.id] || null,
+          combinedTotal: allClassStudents.length,
+          passCount: passFailCounts(c).pass,
+          failCount: passFailCounts(c).fail,
+          subjectCount: passFailCounts(c).total,
+          branchHighest: branchHighestTotal,
+          failed: c.failed,
+          incomplete: c.incomplete,
           publishedAt: new Date().toISOString()
         };
         const existingPub = publishedHere.find((r) => r.value.studentId === s.id);
@@ -11870,83 +12247,40 @@ function Results({ students, classes, results, attendance, settings, publishedRe
   }));
   const marksheet = (s) => {
     const c = calcs[s.id];
-    return /* @__PURE__ */ React.createElement("div", {
+    const pf = passFailCounts(c);
+    const comp = c.rows.filter((r) => !r.optional);
+    return /* @__PURE__ */ React.createElement(TranscriptDoc, {
       key: s.id,
-      className: "a4-page marksheet-doc"
-    }, /* @__PURE__ */ React.createElement(PadHeader, {
       settings,
-      compact: true
-    }), /* @__PURE__ */ React.createElement("p", {
-      className: "text-center mt-3"
-    }, /* @__PURE__ */ React.createElement("span", {
-      className: "exam-badge",
-      style: { marginLeft: 0 }
-    }, "মার্কশিট")), /* @__PURE__ */ React.createElement("p", {
-      className: `text-center font-bold mt-2 ${nameCls}`
-    }, exam, " · শিক্ষাবর্ষ ", bn(year)), /* @__PURE__ */ React.createElement("div", {
-      className: "flex gap-4 items-start mt-4"
-    }, /* @__PURE__ */ React.createElement("div", {
-      className: "flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm"
-    }, /* @__PURE__ */ React.createElement("p", null, "নাম: ", /* @__PURE__ */ React.createElement("b", {
-      className: `serif text-base ${nameCls}`
-    }, s.value.name), s.value.sample && /* @__PURE__ */ React.createElement(React.Fragment, null, " ", /* @__PURE__ */ React.createElement("span", {
-      className: "sample-badge"
-    }, "নমুনা"))), /* @__PURE__ */ React.createElement("p", null, "রোল: ", /* @__PURE__ */ React.createElement("b", null, bn(s.value.roll))), /* @__PURE__ */ React.createElement("p", null, "শ্রেণি: ", /* @__PURE__ */ React.createElement("b", null, cls), " · শাখা: ", /* @__PURE__ */ React.createElement("b", null, sectionLabel(classes, cls, section))), /* @__PURE__ */ React.createElement("p", null, "বিভাগ: ", /* @__PURE__ */ React.createElement("b", null, division || s.value.group || "—"), " · সেশন: ", /* @__PURE__ */ React.createElement("b", null, bn(s.value.session || year))), /* @__PURE__ */ React.createElement("p", null, "পিতা: ", /* @__PURE__ */ React.createElement("b", {
-      className: nameCls
-    }, s.value.father || s.value.guardian || "—")), /* @__PURE__ */ React.createElement("p", null, "মাতা: ", /* @__PURE__ */ React.createElement("b", {
-      className: nameCls
-    }, s.value.mother || "—"))), /* @__PURE__ */ React.createElement(StudentPhoto, {
+      title: "একাডেমিক ট্রান্সক্রিপ্ট / মার্কশিট",
+      exam,
+      year,
       student: s,
-      width: 76,
-      className: "photo-box-doc"
-    })), /* @__PURE__ */ React.createElement("div", {
-      className: "overflow-x-auto mt-4"
-    }, /* @__PURE__ */ React.createElement("table", {
-      className: "doc-table min-w-[560px]"
-    }, /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("th", null, "বিষয় কোড"), /* @__PURE__ */ React.createElement("th", {
-      className: "min-w-[200px]"
-    }, "বিষয়"), /* @__PURE__ */ React.createElement("th", null, "পূর্ণমান"), /* @__PURE__ */ React.createElement("th", null, "প্রাপ্ত নম্বর"), /* @__PURE__ */ React.createElement("th", null, "Grade"), /* @__PURE__ */ React.createElement("th", null, "Grade Point"))), /* @__PURE__ */ React.createElement("tbody", null, c.rows.map((r, i) => /* @__PURE__ */ React.createElement("tr", {
-      key: r.key
-    }, /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement("span", {
-      className: "subject-chip",
-      style: { background: CHIP_COLORS[i % CHIP_COLORS.length] }
-    }, r.codes.length ? r.codes.map((x) => bn(x)).join("+") : "—")), /* @__PURE__ */ React.createElement("td", {
-      className: nameCls
-    }, /* @__PURE__ */ React.createElement("span", {
-      className: "font-semibold"
-    }, r.name, r.optional ? " (ঐচ্ছিক/৪র্থ)" : ""), detailLine(r)), /* @__PURE__ */ React.createElement("td", null, bn(r.fullMarks)), /* @__PURE__ */ React.createElement("td", {
-      className: "font-bold",
-      style: r.failed ? { color: "#b3261e" } : undefined
-    }, r.complete ? bn(r.mark) : "—"), /* @__PURE__ */ React.createElement("td", {
-      className: "font-bold",
-      style: r.failed ? { color: "#b3261e" } : undefined
-    }, r.grade), /* @__PURE__ */ React.createElement("td", null, r.complete ? bn(r.point.toFixed(2)) : "—")))))), /* @__PURE__ */ React.createElement("div", {
-      className: "grid grid-cols-2 sm:grid-cols-5 gap-2 mt-4 text-center"
-    }, [
-      ["মোট নম্বর", `${bn(c.total)} / ${bn(c.fullTotal)}`],
-      ["GPA", c.incomplete ? "—" : bn(c.gpa.toFixed(2))],
-      ["Grade", c.grade],
-      ["মেধাক্রম", ranks[s.id] ? bn(ranks[s.id]) : "—"],
-      ["ফলাফল", c.status]
-    ].map(([l, v]) => /* @__PURE__ */ React.createElement("div", {
-      key: l,
-      className: "rounded-xl px-2 py-3",
-      style: { background: "#ecfdf5", border: "1px solid #b7dfd2" }
-    }, /* @__PURE__ */ React.createElement("p", {
-      className: "text-xs font-bold",
-      style: { color: "#14532d" }
-    }, l), /* @__PURE__ */ React.createElement("p", {
-      className: "serif font-bold text-lg",
-      style: { color: l === "ফলাফল" && c.failed ? "#b3261e" : "#14532d" }
-    }, v)))), /* @__PURE__ */ React.createElement("p", {
-      className: `mt-4 text-sm ${nameCls}`
-    }, /* @__PURE__ */ React.createElement("b", null, "মন্তব্য:"), " ", commentOf(s)), /* @__PURE__ */ React.createElement("div", {
-      className: "flex flex-wrap justify-between items-end gap-6 mt-12 text-sm"
-    }, /* @__PURE__ */ React.createElement(SignatureBox, {
-      label: "শ্রেণি শিক্ষকের স্বাক্ষর"
-    }), /* @__PURE__ */ React.createElement(HeadSignature, {
-      settings
-    })));
+      cls,
+      sectionText: sectionLabel(classes, cls, section),
+      division: division || s.value.group || "",
+      papers: papersOfCalc(c, highestMap),
+      summary: {
+        total: c.total,
+        fullTotal: c.fullTotal,
+        compTotal: comp.reduce((a, r) => a + r.mark, 0),
+        compFull: comp.reduce((a, r) => a + r.fullMarks, 0),
+        gpa: c.gpa,
+        grade: c.grade,
+        status: c.status,
+        failed: c.failed,
+        incomplete: c.incomplete,
+        branchRank: ranks[s.id] || null,
+        branchTotal: classStudents.length,
+        combinedRank: combinedRanks[s.id] || null,
+        combinedTotal: allClassStudents.length,
+        passCount: pf.pass,
+        failCount: pf.fail,
+        subjectCount: pf.total,
+        branchHighest: branchHighestTotal
+      },
+      comment: commentOf(s)
+    });
   };
   const progressCard = (s) => {
     const att = (attendance || []).filter((a) => a.value.className === cls && a.value.marks && (s.id in a.value.marks));
@@ -17043,14 +17377,16 @@ function OnlineResults({ publishedResults, classes, settings }) {
   const subjectRows = (v) => Array.isArray(v.subjects) ? v.subjects : [];
   const marksheetHtml = (r) => {
     const v = r.value;
-    const trs = subjectRows(v).map((s) => `<tr><td>${escHtml(bn(s.code || "—"))}</td><td>${escHtml(s.name)}${s.optional ? " (ঐচ্ছিক/৪র্থ)" : ""}</td><td>${escHtml(bn(s.fullMarks))}</td><td>${escHtml(bn(s.mark))}</td><td>${escHtml(s.grade)}</td><td>${escHtml(bn(Number(s.point || 0).toFixed(2)))}</td></tr>`).join("");
+    const pc = (x, f) => !f || x == null ? "—" : bn(x);
+    const trs = subjectRows(v).map((s) => `<tr><td>${escHtml(bn(s.code || "—"))}</td><td>${escHtml(s.name)}${s.optional ? " (অতিরিক্ত/ঐচ্ছিক)" : ""}</td><td>${escHtml(bn(s.fullMarks))}</td><td>${escHtml(pc(s.cq, s.cqFull))}</td><td>${escHtml(pc(s.mcq, s.mcqFull))}</td><td>${escHtml(pc(s.practical, s.pracFull))}</td><td>${escHtml(s.absent ? "অনুপস্থিত" : bn(s.mark))}</td><td>${escHtml(s.highest == null ? "—" : bn(s.highest))}</td><td>${escHtml(bn(Number(s.point || 0).toFixed(2)))}</td><td>${escHtml(s.grade)}</td></tr>`).join("");
     return `<!doctype html><html lang="bn"><head><meta charset="utf-8"><title>মার্কশিট — ${escHtml(v.name)}</title>
 <style>body{font-family:Hind Siliguri,sans-serif;margin:32px;color:#1d2b22}table{border-collapse:collapse;width:100%}th,td{border:1px solid #b7dfd2;padding:8px;text-align:left}h1,h2{text-align:center}</style></head>
 <body><h1>${escHtml(settings.schoolName)}</h1><p style="text-align:center">${escHtml(settings.address || "")} · EIIN: ${escHtml(bn(settings.eiin || ""))}</p>
 <h2>মার্কশিট — ${escHtml(v.exam)} ${escHtml(bn(v.year || ""))}</h2>
 <p>নাম: <b>${escHtml(v.name)}</b> · শ্রেণি: ${escHtml(v.className)} · শাখা: ${escHtml(v.section)} · রোল: ${escHtml(bn(v.roll))}</p>
-<table><thead><tr><th>কোড</th><th>বিষয়</th><th>পূর্ণমান</th><th>প্রাপ্ত নম্বর</th><th>Grade</th><th>Grade Point</th></tr></thead><tbody>${trs}</tbody></table>
-<p>মোট: <b>${escHtml(bn(v.total))} / ${escHtml(bn(v.fullTotal))}</b> · GPA: <b>${escHtml(bn(Number(v.gpa || 0).toFixed(2)))}</b> · Grade: <b>${escHtml(v.grade)}</b> · মেধাক্রম: <b>${escHtml(v.meritRank ? bn(v.meritRank) : "—")}</b> · ফলাফল: <b>${escHtml(v.status || "")}</b></p>
+<table><thead><tr><th>কোড</th><th>বিষয়</th><th>পূর্ণমান</th><th>সৃজনশীল</th><th>বহুনির্বাচনি</th><th>ব্যবহারিক</th><th>মোট নম্বর</th><th>সর্বোচ্চ</th><th>জিপি</th><th>গ্রেড</th></tr></thead><tbody>${trs}</tbody></table>
+<p>আবশ্যিক মোট: <b>${escHtml(bn(v.compTotal == null ? v.total : v.compTotal))} / ${escHtml(bn(v.compFull == null ? v.fullTotal : v.compFull))}</b> · মোট (ঐচ্ছিকসহ): <b>${escHtml(bn(v.total))} / ${escHtml(bn(v.fullTotal))}</b> · GPA: <b>${escHtml(bn(Number(v.gpa || 0).toFixed(2)))}</b> · গ্রেড: <b>${escHtml(v.grade)}</b> · ফলাফল: <b>${escHtml(v.status || "")}</b></p>
+<p>শাখায় মেধা: <b>${escHtml(v.branchRank ? ordinalBn(v.branchRank) + " (" + bn(v.branchTotal || "—") + " জনের মধ্যে)" : "—")}</b> · সম্মিলিত মেধা: <b>${escHtml(v.combinedRank ? ordinalBn(v.combinedRank) + " (" + bn(v.combinedTotal || "—") + " জনের মধ্যে)" : "—")}</b> · পাশ করা বিষয়: <b>${escHtml(bn(v.passCount || 0))}/${escHtml(bn(v.subjectCount || 0))}</b> · ফেল করা বিষয়: <b>${escHtml(bn(v.failCount || 0))}</b></p>
 </body></html>`;
   };
   const collectiveHtml = () => {
@@ -17156,65 +17492,64 @@ function OnlineResults({ publishedResults, classes, settings }) {
   }, /* @__PURE__ */ React.createElement(Download, {
     size: 16
   }), "মার্কশিট ডাউনলোড করুন")), /* @__PURE__ */ React.createElement("div", {
-    className: "print-area a4-page marksheet-doc"
-  }, /* @__PURE__ */ React.createElement(PrintMenu, {
-    title: "মার্কশিট"
-  }), /* @__PURE__ */ React.createElement(PadHeader, {
+    className: "print-area"
+  }, /* @__PURE__ */ React.createElement(TranscriptDoc, {
     settings,
-    compact: true
-  }), /* @__PURE__ */ React.createElement("p", {
-    className: "text-center mt-3"
-  }, /* @__PURE__ */ React.createElement("span", {
-    className: "exam-badge",
-    style: { marginLeft: 0 }
-  }, "অনলাইন মার্কশিট")), /* @__PURE__ */ React.createElement("p", {
-    className: `text-center font-bold mt-2 ${nameCls}`
-  }, found.value.exam, " · শিক্ষাবর্ষ ", bn(found.value.year || "")), /* @__PURE__ */ React.createElement("div", {
-    className: "grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm mt-4"
-  }, /* @__PURE__ */ React.createElement("p", null, "নাম: ", /* @__PURE__ */ React.createElement("b", {
-    className: `serif text-base ${nameCls}`
-  }, found.value.name)), /* @__PURE__ */ React.createElement("p", null, "রোল: ", /* @__PURE__ */ React.createElement("b", null, bn(found.value.roll)), found.value.studentCode ? /* @__PURE__ */ React.createElement(React.Fragment, null, " · আইডি: ", /* @__PURE__ */ React.createElement("b", null, bn(found.value.studentCode))) : null), /* @__PURE__ */ React.createElement("p", null, "শ্রেণি: ", /* @__PURE__ */ React.createElement("b", null, found.value.className), " · শাখা: ", /* @__PURE__ */ React.createElement("b", null, sectionLabel(classes, found.value.className, found.value.section))), /* @__PURE__ */ React.createElement("p", null, "প্রকাশের তারিখ: ", /* @__PURE__ */ React.createElement("b", null, fmtDate(String(found.value.publishedAt || "").slice(0, 10))))), /* @__PURE__ */ React.createElement("div", {
-    className: "overflow-x-auto mt-4"
-  }, /* @__PURE__ */ React.createElement("table", {
-    className: "doc-table min-w-[560px]"
-  }, /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("th", null, "বিষয় কোড"), /* @__PURE__ */ React.createElement("th", {
-    className: "min-w-[200px]"
-  }, "বিষয়"), /* @__PURE__ */ React.createElement("th", null, "পূর্ণমান"), /* @__PURE__ */ React.createElement("th", null, "প্রাপ্ত নম্বর"), /* @__PURE__ */ React.createElement("th", null, "Grade"), /* @__PURE__ */ React.createElement("th", null, "Grade Point"))), /* @__PURE__ */ React.createElement("tbody", null, subjectRows(found.value).map((s, i) => /* @__PURE__ */ React.createElement("tr", {
-    key: i
-  }, /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement("span", {
-    className: "subject-chip",
-    style: { background: CHIP_COLORS[i % CHIP_COLORS.length] }
-  }, s.code ? bn(s.code) : "—")), /* @__PURE__ */ React.createElement("td", {
-    className: nameCls
-  }, /* @__PURE__ */ React.createElement("span", {
-    className: "font-semibold"
-  }, s.name, s.optional ? " (ঐচ্ছিক/৪র্থ)" : "")), /* @__PURE__ */ React.createElement("td", null, bn(s.fullMarks)), /* @__PURE__ */ React.createElement("td", {
-    className: "font-bold"
-  }, bn(s.mark)), /* @__PURE__ */ React.createElement("td", {
-    className: "font-bold"
-  }, s.grade), /* @__PURE__ */ React.createElement("td", null, bn(Number(s.point || 0).toFixed(2)))))))), /* @__PURE__ */ React.createElement("div", {
-    className: "grid grid-cols-2 sm:grid-cols-5 gap-2 mt-4 text-center"
-  }, [
-    ["মোট নম্বর", `${bn(found.value.total)} / ${bn(found.value.fullTotal)}`],
-    ["GPA", bn(Number(found.value.gpa || 0).toFixed(2))],
-    ["Grade", found.value.grade],
-    ["মেধাক্রম", found.value.meritRank ? bn(found.value.meritRank) : "—"],
-    ["ফলাফল", found.value.status || "—"]
-  ].map(([l, v]) => /* @__PURE__ */ React.createElement("div", {
-    key: l,
-    className: "rounded-xl px-2 py-3",
-    style: { background: "#ecfdf5", border: "1px solid #b7dfd2" }
-  }, /* @__PURE__ */ React.createElement("p", {
-    className: "text-xs font-bold",
-    style: { color: "#14532d" }
-  }, l), /* @__PURE__ */ React.createElement("p", {
-    className: "serif font-bold text-lg",
-    style: { color: "#14532d" }
-  }, v)))), /* @__PURE__ */ React.createElement("div", {
-    className: "flex justify-end mt-10"
-  }, /* @__PURE__ */ React.createElement(HeadSignature, {
-    settings
-  })))), showAll && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", {
+    title: "একাডেমিক ট্রান্সক্রিপ্ট / মার্কশিট",
+    exam: found.value.exam,
+    year: found.value.year || "",
+    student: { value: {
+      name: found.value.name,
+      roll: found.value.roll,
+      father: found.value.father || "",
+      mother: found.value.mother || "",
+      dob: found.value.dob || "",
+      session: found.value.session || "",
+      studentId: found.value.studentCode || ""
+    } },
+    cls: found.value.className,
+    sectionText: sectionLabel(classes, found.value.className, found.value.section),
+    division: found.value.division || "",
+    papers: subjectRows(found.value).map((s) => ({
+      code: s.code,
+      name: s.name,
+      full: s.fullMarks,
+      cqFull: s.cqFull || 0,
+      mcqFull: s.mcqFull || 0,
+      pracFull: s.pracFull || 0,
+      cq: s.cq == null ? null : s.cq,
+      mcq: s.mcq == null ? null : s.mcq,
+      practical: s.practical == null ? null : s.practical,
+      total: s.mark,
+      complete: s.complete !== false,
+      absent: !!s.absent,
+      optional: !!s.optional,
+      highest: s.highest,
+      grade: s.grade,
+      point: s.point,
+      failed: !!s.failed || s.grade === "F",
+      partFailed: {}
+    })),
+    summary: {
+      total: found.value.total,
+      fullTotal: found.value.fullTotal,
+      compTotal: found.value.compTotal == null ? found.value.total : found.value.compTotal,
+      compFull: found.value.compFull == null ? found.value.fullTotal : found.value.compFull,
+      gpa: found.value.gpa,
+      grade: found.value.grade,
+      status: found.value.status,
+      failed: !!found.value.failed || found.value.status === "অকৃতকার্য",
+      incomplete: !!found.value.incomplete || found.value.status === "অসম্পূর্ণ",
+      branchRank: found.value.branchRank || found.value.meritRank || null,
+      branchTotal: found.value.branchTotal || null,
+      combinedRank: found.value.combinedRank || null,
+      combinedTotal: found.value.combinedTotal || null,
+      passCount: found.value.passCount || 0,
+      failCount: found.value.failCount || 0,
+      subjectCount: found.value.subjectCount || 0,
+      branchHighest: found.value.branchHighest || null
+    }
+  }))), showAll && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", {
     className: "no-print flex flex-wrap gap-2 mb-3"
   }, /* @__PURE__ */ React.createElement("button", {
     className: "btn btn-primary",
