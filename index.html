@@ -7655,7 +7655,25 @@ function App() {
   }, knownYears.map((y) => /* @__PURE__ */ React.createElement("option", {
     key: y,
     value: y
-  }, bn(y))))), /* @__PURE__ */ React.createElement("span", {
+  }, bn(y))))), /* @__PURE__ */ React.createElement("button", {
+    className: "btn btn-ghost btn-sm whitespace-nowrap",
+    onClick: () => {
+      const nextYear = Math.max(...knownYears.map((y) => parseInt(y, 10) || 0)) + 1;
+      const input = window.prompt("নতুন শিক্ষাবর্ষ লিখুন (যেমন: " + bn(nextYear) + ")। তৈরি করে সেই শিক্ষাবর্ষ চালু করা হবে।", bn(nextYear));
+      if (!input)
+        return;
+      const year = extractYear(input);
+      if (!year) {
+        window.alert("সঠিক শিক্ষাবর্ষ লিখুন (যেমন: ২০২৮)।");
+        return;
+      }
+      if (knownYears.includes(year)) {
+        window.alert("শিক্ষাবর্ষ " + bn(year) + " আগেই আছে। ওপরের ড্রপডাউন থেকে বেছে নিন।");
+        return;
+      }
+      activateYear(year, true);
+    }
+  }, "＋ নতুন শিক্ষাবর্ষ"), /* @__PURE__ */ React.createElement("span", {
     className: "inline-flex items-center gap-2 text-xs sm:text-sm font-bold rounded-full px-3 py-2 whitespace-nowrap",
     style: { background: "var(--surface2)", color: saveStatus.state === "error" ? "var(--danger)" : saveStatus.state === "saved" ? "var(--ok)" : "var(--muted)" },
     role: "status",
@@ -8066,6 +8084,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
   const [confirmMode, setConfirmMode] = useState(null);
   const [activateNewYear, setActivateNewYear] = useState(false);
   const [progress, setProgress] = useState("");
+  const [bulkChoice, setBulkChoice] = useState("0");
   useScrollLock(!!confirmMode);
   const toYear = String((parseInt(sourceYear, 10) || 2026) + 1);
   const senior = cls === "৯ম" || cls === "১০ম";
@@ -8236,6 +8255,47 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     ["ইতিমধ্যে প্রমোশন হয়েছে", displayRows.filter((r) => r.already).length],
     ["বাদ রাখা", countDec(DEC_SKIP)]
   ];
+  
+  const bulkOptions = [
+    { id: "0", label: "ক) শুধু পাশকৃত শিক্ষার্থী", max: 0 },
+    { id: "1", label: "খ) ১ বিষয়ে ফেল পর্যন্ত", max: 1 },
+    { id: "2", label: "গ) ২ বিষয়ে ফেল পর্যন্ত", max: 2 },
+    { id: "3", label: "ঘ) ৩ বিষয়ে ফেল পর্যন্ত", max: 3 },
+    { id: "4", label: "ঙ) ৪ বিষয়ে ফেল পর্যন্ত", max: 4 },
+    { id: "5", label: "চ) ৫ বিষয়ে ফেল পর্যন্ত", max: 5 },
+    { id: "6", label: "ছ) ৬ বিষয়ে ফেল পর্যন্ত", max: 6 },
+    { id: "10", label: "জ) ৭,৮,৯,১০ বিষয়ে ফেল পর্যন্ত", max: 10 },
+    { id: "all", label: "ঝ) সব শিক্ষার্থী", max: 999 }
+  ];
+  const bulkRows = displayRows.filter((r) => !r.already);
+  const bulkOpt = bulkOptions.find((o) => o.id === bulkChoice) || bulkOptions[0];
+  const bulkExactCount = (opt) => opt.id === "all" ? bulkRows.length : bulkRows.filter((r) => r.hasResult && (opt.id === "10" ? r.failedCount >= 7 && r.failedCount <= 10 : r.failedCount === opt.max)).length;
+  const bulkPromoteCount = bulkRows.filter((r) => bulkChoice === "all" ? true : r.hasResult && r.failedCount <= bulkOpt.max).length;
+  const bulkRepeatCount = bulkRows.filter((r) => bulkChoice !== "all" && r.hasResult && r.failedCount > bulkOpt.max).length;
+  const bulkNoResultCount = bulkRows.filter((r) => !r.hasResult).length;
+  const applyBulkChoice = () => {
+    const next = { ...decisions };
+    let promoted = 0, repeat = 0, skipped = 0;
+    bulkRows.forEach((r) => {
+      let dec;
+      if (!r.hasResult)
+        dec = bulkChoice === "all" ? cls === "১০ম" ? DEC_FAREWELL : DEC_COND : DEC_SKIP;
+      else if (r.failedCount <= bulkOpt.max)
+        dec = cls === "১০ম" ? DEC_FAREWELL : r.failedCount === 0 ? DEC_PASS : DEC_COND;
+      else
+        dec = DEC_REPEAT;
+      next[r.st.id] = dec;
+      if (dec === DEC_PASS || dec === DEC_COND || dec === DEC_FAREWELL)
+        promoted++;
+      else if (dec === DEC_REPEAT)
+        repeat++;
+      else
+        skipped++;
+    });
+    setDecisions(next);
+    setRollOverride({});
+    flash(`এক ক্লিকে সিদ্ধান্ত বসানো হয়েছে: প্রমোশন ${bn(promoted)} জন, পুনরাবৃত্তি ${bn(repeat)} জন${skipped ? `, বাদ ${bn(skipped)} জন` : ""}। প্রিভিউ দেখে “নিশ্চিত করুন” চাপুন।`);
+  };
   const batches = new Map;
   (students || []).forEach((st) => historyOf(st).forEach((h) => {
     if (!h.batchId)
@@ -8526,7 +8586,39 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
   }, label), /* @__PURE__ */ React.createElement("p", {
     className: "serif font-bold text-xl",
     style: { color: "var(--primary)" }
-  }, bn(n), " জন")))), cls === "৮ম" && actionable.some((r) => decisionOf(r) === DEC_PASS || decisionOf(r) === DEC_COND) && /* @__PURE__ */ React.createElement("section", {
+  }, bn(n), " জন")))), React.createElement("section", {
+    className: "card p-4"
+  }, React.createElement("p", {
+    className: "font-bold"
+  }, "এক ক্লিকে প্রমোশনের সিদ্ধান্ত বসান (একজন একজন করে নয়)"), React.createElement("p", {
+    className: "text-sm mt-1",
+    style: { color: "var(--muted)" }
+  }, "একটা অপশন বেছে “সবার জন্য বসান” চাপুন। যেমন “৩ বিষয়ে ফেল পর্যন্ত” বাছলে পাশকৃত এবং ১, ২ ও ৩ বিষয়ে ফেল সবাই প্রমোশন পাবে; ৪ বা তার বেশি বিষয়ে ফেল হলে একই শ্রেণিতে পুনরাবৃত্তি হবে। পাশকৃতরা “উত্তীর্ণ”, ফেলসহ প্রমোশন পাওয়ারা “শর্তসাপেক্ষ উত্তীর্ণ” হবে। ফলাফল নেই এমন শিক্ষার্থী শুধু “সব শিক্ষার্থী” বাছলেই প্রমোশনে যাবে, নইলে বাদ থাকবে।"), React.createElement("div", {
+    className: "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 mt-3"
+  }, bulkOptions.map((opt) => React.createElement("label", {
+    key: opt.id,
+    className: "flex items-center gap-2 rounded-xl px-3 py-2 font-semibold cursor-pointer",
+    style: { border: "1px solid var(--line)", background: bulkChoice === opt.id ? "var(--surface2)" : "transparent" }
+  }, React.createElement("input", {
+    type: "radio",
+    name: "bulk-promotion-choice",
+    value: opt.id,
+    checked: bulkChoice === opt.id,
+    onChange: () => setBulkChoice(opt.id)
+  }), React.createElement("span", {
+    className: "flex-1"
+  }, opt.label), React.createElement("span", {
+    className: "text-sm whitespace-nowrap",
+    style: { color: "var(--muted)" }
+  }, bn(bulkExactCount(opt)), " জন")))), React.createElement("div", {
+    className: "flex flex-wrap items-center gap-3 mt-3"
+  }, React.createElement("p", {
+    className: "font-bold flex-1 min-w-[220px]"
+  }, "এই অপশনে প্রমোশন পাবে ", bn(bulkPromoteCount), " জন · পুনরাবৃত্তি ", bn(bulkRepeatCount), " জন", bulkChoice !== "all" && bulkNoResultCount ? ` · ফলাফল নেই ${bn(bulkNoResultCount)} জন বাদ থাকবে` : ""), React.createElement("button", {
+    className: "btn btn-primary",
+    disabled: busy || !bulkRows.length,
+    onClick: applyBulkChoice
+  }, "সবার জন্য বসান"))), cls === "৮ম" && actionable.some((r) => decisionOf(r) === DEC_PASS || decisionOf(r) === DEC_COND) && /* @__PURE__ */ React.createElement("section", {
     className: "card p-4"
   }, /* @__PURE__ */ React.createElement("p", {
     className: "font-bold mb-2"
