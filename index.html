@@ -3069,7 +3069,7 @@ thead .teacher-routine-teacher{background:linear-gradient(135deg,#14532d,#0f766e
 </script>
 
 <script>
-/* ২০২৭ শিক্ষাবর্ষ প্রমোশন সিড + বিশেষ রুটিন (SSC-2027) */
+/* ২০২৭ শিক্ষাবর্ষ অটো-প্রমোশন + বিশেষ রুটিন ট্যাব + ব্যবহারকারী মেনু */
 (() => {
   const SEED_TEXT = `annual2026-class6:0|আসাদুল ইসলাম আবিদ|৭ম|ক|163|৬ষ্ঠ|ক|1|1|617|4.71|A||
 annual2026-class6:1|প্রত্যয় সিকদার|৭ম|ক|43|৬ষ্ঠ|ক|2|2|589|4.43|A||
@@ -3959,16 +3959,32 @@ annual2026-class9:37|ইসমাইল হোছাইন|১০ম|মান�
   const SPECIAL_DEFAULT = {"school": "নাপোড়া শেখেরখীল উচ্চবিদ্যালয়", "address": "বাঁশখালী, চট্টগ্রাম।", "title": "এসএসসি পরীক্ষার্থী- ২০২৭ এর শিক্ষার্থীদের বিশেষ ক্লাসের রুটিন", "type": "special", "periods": [{"label": "১ম পিরিয়ড", "time": "সকাল ৯.১০ মি. - ১০.০০ টা"}, {"label": "২য় পিরিয়ড", "time": "সকাল ১০.০১ মি. - ১০.৪৫ মি."}, {"label": "৩য় পিরিয়ড", "time": "সকাল ১০.৪৬ মি. - ১১.৩০ মি."}], "groups": [{"code": "A", "label": "সব বিভাগ (ছাত্র)", "cells": ["ইং ১ম (২,৩), LKD\nগণিত (৪-৬), AB", "রসায়ন/ পৌরনীতি/ ফিন্যান্স (২,৩), MA/SRD/DD\nজীব/ ভূগোল/ ব্যব.উদ্যোগ (৪), AR/BA/SS\nইংরেজি ২য় (৫,৬), KA", "পদার্থ/ ইতিহাস/ হিসাব বি. (২,৩), MA/MT/KU\nবাবিপ/বিজ্ঞান (৪,৫), NK/SI/SKS\nজীব/ ভূগোল/ ব্যব.উদ্যোগ (৬), AR/BA/SS"]}, {"code": "B", "label": "সব বিভাগ (ছাত্রী)", "cells": ["ইং ১ম (২,৩), DKS\nগণিত (৪-৬), TD", "রসায়ন/ পৌরনীতি/ ফিন্যান্স (২,৩), MA/SRD/DD\nজীব/ ভূগোল/ ব্যব.উদ্যোগ (৪), AR/BA/SS\nইংরেজি ২য় (৫,৬), LKD", "পদার্থ/ ইতিহাস/ হিসাব বি. (২,৩), MA/MT/KU\nবাবিপ/বিজ্ঞান (৪,৫), NK/SI/SKS\nজীব/ ভূগোল/ ব্যব.উদ্যোগ (৬), AR/BA/SS"]}]};
   const prevFetch = window.fetch.bind(window);
   let seedPromise = null, seeded = false;
+  let specialOpen = false, specialData = null, specialEditing = false;
   const bn = n => String(n).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[Number(d)]);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+  const style = document.createElement('style');
+  style.id = 'napora-2027-style';
+  style.textContent =
+    '#napora-admin-btn,#napora-special-btn{display:none !important}' +
+    '#napora-print-area{display:none}' +
+    '@media print{body.napora-print-special > *:not(#napora-print-area){display:none !important}' +
+    'body.napora-print-special #napora-print-area{display:block !important;background:#fff;color:#000}' +
+    '#napora-print-area table{width:100% !important;min-width:0 !important}}';
+  (document.head || document.documentElement).appendChild(style);
+
   function parseSeed() {
     return SEED_TEXT.trim().split('\n').map(line => {
       const p = line.split('|'); const grade = p[11];
-      return { name:p[1], className:p[2], section:p[3], roll:p[4], status:'সক্রিয়', academicYear:'2027',
-        previousClass:p[5], previousSection:p[6], previousRoll:p[4], father:'', mother:'', guardian:'', mobile:'', blood:'',
+      const gender = p[13] === 'বালিকা' ? 'মেয়ে' : (p[13] === 'বালক' ? 'ছেলে' : '');
+      return { name:p[1], className:p[2], section:p[3], roll:p[4], status:'সক্রিয়',
+        session:'2027', year:'2027', academicYear:'2027',
+        previousClass:p[5], previousSection:p[6], previousRoll:p[4],
+        father:'', mother:'', guardian:'', mobile:'', blood:'', religion:'', dob:'', regNo:'',
+        village:'', postOffice:'', upazila:'', district:'',
         importedFrom:'annual2026', importedKey:p[0], promotion2027Applied:true,
         promotionNote: grade === 'F' ? 'F গ্রেডসহ প্রমোশন (২০২৭)' : (p[5] === '৯ম' ? 'নবম থেকে দশমে প্রমোশন (২০২৭)' : 'প্রমোশন (২০২৭)'),
-        division:p[12] || '', gender:p[13] || '',
+        division:p[12] || '', group:p[12] || '', gender:gender,
         annual2026:{ previousClass:p[5], combinedMerit:p[7], branchMerit:p[8], section:p[6], roll:p[4], total:p[9], gpa:p[10], grade:grade, exam:'বার্ষিক পরীক্ষা ২০২৬', division:p[12] || '', gender:p[13] || '' } };
     });
   }
@@ -3987,6 +4003,11 @@ annual2026-class9:37|ইসমাইল হোছাইন|১০ম|মান�
     }
     el.textContent = msg; el.style.display = msg ? 'block' : 'none';
   }
+  function yearOf(v) {
+    const s = String((v && (v.session || v.year || v.academicYear)) || '');
+    const m = s.match(/(?:19|20)\d{2}/);
+    return m ? m[0] : '';
+  }
   async function ensureSeed() {
     if (seeded) return;
     if (seedPromise) return seedPromise;
@@ -3998,26 +4019,47 @@ annual2026-class9:37|ইসমাইল হোছাইন|১০ম|মান�
       existing.forEach(r => { const v = r.value || {}; if (v.importedKey) byKey.set(v.importedKey, r); });
       const seedByKey = new Map(seed.map(s => [s.importedKey, s]));
       const missing = seed.filter(s => !byKey.has(s.importedKey));
-      const toFix = existing.filter(r => { const v = r.value || {}; return v.importedFrom === 'annual2026' && v.academicYear !== '2027' && seedByKey.has(v.importedKey); });
-      let done = 0; const total = missing.length + toFix.length;
-      if (total) banner('২০২৭ শিক্ষাবর্ষের শিক্ষার্থী যোগ/আপডেট হচ্ছে… ' + bn(0) + '/' + bn(total));
+      const toFix = existing.filter(r => {
+        const v = r.value || {}; const s = seedByKey.get(v.importedKey);
+        return !!s && (yearOf(v) !== '2027' || v.className !== s.className);
+      });
+      const sample2027 = existing.filter(r => {
+        const v = r.value || {};
+        return v.sample === true && yearOf(v) === '2027' && !v.importedKey;
+      });
+      let done = 0;
+      const total = missing.length + toFix.length + sample2027.length;
+      if (total) banner('২০২৭ শিক্ষাবর্ষে অটোমেটিক প্রমোশন হচ্ছে… ' + bn(0) + '/' + bn(total));
+      const tick = () => { done++; banner('২০২৭ শিক্ষাবর্ষে অটোমেটিক প্রমোশন হচ্ছে… ' + bn(done) + '/' + bn(total)); };
+      for (let i = 0; i < sample2027.length; i += 25) {
+        await Promise.all(sample2027.slice(i, i + 25).map(async r => {
+          if (r.id) await api('records.delete', { collection:'students', id:r.id });
+          tick();
+        }));
+      }
       for (let i = 0; i < toFix.length; i += 25) {
         await Promise.all(toFix.slice(i, i + 25).map(async r => {
           const v = r.value || {}; const s = seedByKey.get(v.importedKey);
-          if (s && r.id) await api('records.replace', { collection:'students', id:r.id, value:Object.assign({}, v, { className:s.className, academicYear:'2027', previousClass:s.previousClass, previousSection:v.previousSection || v.section, previousRoll:v.previousRoll || v.roll, promotion2027Applied:true, promotionNote:s.promotionNote, annual2026:Object.assign({}, v.annual2026 || {}, s.annual2026) }) });
-          done++; banner('২০২৭ শিক্ষাবর্ষের শিক্ষার্থী যোগ/আপডেট হচ্ছে… ' + bn(done) + '/' + bn(total));
+          if (s && r.id) await api('records.replace', { collection:'students', id:r.id, value:Object.assign({}, v, {
+            className:s.className, session:'2027', year:'2027', academicYear:'2027',
+            previousClass:s.previousClass, previousSection:v.previousSection || v.section, previousRoll:v.previousRoll || v.roll,
+            promotion2027Applied:true, promotionNote:s.promotionNote,
+            division:v.division || s.division, group:v.group || s.group, gender:v.gender || s.gender,
+            annual2026:Object.assign({}, v.annual2026 || {}, s.annual2026)
+          }) });
+          tick();
         }));
       }
       for (let i = 0; i < missing.length; i += 25) {
         await Promise.all(missing.slice(i, i + 25).map(async s => {
           await api('records.create', { collection:'students', value:s, idempotency_key:s.importedKey.replace(/[^a-zA-Z0-9_-]/g, '-') });
-          done++; banner('২০২৭ শিক্ষাবর্ষের শিক্ষার্থী যোগ/আপডেট হচ্ছে… ' + bn(done) + '/' + bn(total));
+          tick();
         }));
       }
-      if (total) banner('২০২৭ শিক্ষাবর্ষের শিক্ষার্থী যোগ সম্পন্ন: মোট ' + bn(seed.length) + ' জন (৭ম ৩০৩, ৮ম ২৭১, ৯ম ২৭৩, ১০ম ৩৮)');
+      if (total) banner('২০২৭ শিক্ষাবর্ষে প্রমোশন সম্পন্ন: মোট ' + bn(seed.length) + ' জন (৭ম ৩০৩, ৮ম ২৭১, ৯ম ২৭৩, ১০ম ৩৮)');
       setTimeout(() => banner(''), 7000);
       seeded = true;
-    })().catch(e => { seedPromise = null; try { banner('শিক্ষার্থী যোগে সমস্যা: ' + (e.message || e)); setTimeout(() => banner(''), 9000); } catch (_) {} });
+    })().catch(e => { seedPromise = null; try { banner('প্রমোশনে সমস্যা: ' + (e.message || e)); setTimeout(() => banner(''), 9000); } catch (_) {} });
     return seedPromise;
   }
   window.fetch = async (input, init) => {
@@ -4027,71 +4069,171 @@ annual2026-class9:37|ইসমাইল হোছাইন|১০ম|মান�
     if (isActions && init && typeof init.body === 'string') {
       try {
         const parsed = JSON.parse(init.body);
-        if (parsed.action === 'records.list' && parsed.args && parsed.args.collection === 'students') await ensureSeed();
+        if (parsed.action === 'records.list') await ensureSeed();
       } catch (e) {}
     }
     return prevFetch(input, init);
   };
+
+  /* ---------- বিশেষ রুটিন: ক্লাস রুটিন মেনুর ট্যাব ---------- */
   async function loadSpecial() {
+    if (specialData) return specialData;
     try {
       const r = await api('records.get', { collection:'specialRoutines', id:'ssc-2027' });
       const v = r && (r.value || r);
-      if (v && Array.isArray(v.groups)) return v;
+      if (v && Array.isArray(v.groups)) { specialData = v; return v; }
     } catch (e) {}
-    return JSON.parse(JSON.stringify(SPECIAL_DEFAULT));
+    specialData = JSON.parse(JSON.stringify(SPECIAL_DEFAULT));
+    return specialData;
   }
-  function renderSpecial(modal, data, editing) {
-    const head = data.periods.map(p => '<th style="border:1px solid #cbd5e1;padding:8px;background:#14532d;color:#fff">' + esc(p.label) + '<br><span style="font-weight:600;font-size:12px">' + esc(p.time) + '</span></th>').join('');
+  function specialHtml(data, editing) {
+    const head = data.periods.map(p => '<th style="border:1px solid #94a3b8;padding:8px;background:#14532d;color:#fff">' + esc(p.label) + '<br><span style="font-weight:600;font-size:12px">' + esc(p.time) + '</span></th>').join('');
     const rows = data.groups.map((g, gi) =>
-      '<tr><td style="border:1px solid #cbd5e1;padding:8px;font-weight:800;background:#f0fdf4;white-space:nowrap">' + esc(g.code) + ' গ্রুপ<br><span style="font-weight:600;font-size:12px">' + esc(g.label) + '</span></td>' +
-      g.cells.map((c, ci) => '<td style="border:1px solid #cbd5e1;padding:8px;vertical-align:top;white-space:pre-line;font-size:13px">' +
+      '<tr><td style="border:1px solid #94a3b8;padding:8px;font-weight:800;background:#f0fdf4;white-space:nowrap;color:#0f172a">' + esc(g.code) + ' গ্রুপ<br><span style="font-weight:600;font-size:12px">' + esc(g.label) + '</span></td>' +
+      g.cells.map((c, ci) => '<td style="border:1px solid #94a3b8;padding:8px;vertical-align:top;white-space:pre-line;font-size:13px;color:#0f172a;background:#fff">' +
         (editing ? '<textarea data-g="' + gi + '" data-c="' + ci + '" style="width:100%;min-height:78px;font:inherit;box-sizing:border-box">' + esc(c) + '</textarea>' : esc(c)) + '</td>').join('') + '</tr>'
     ).join('');
-    modal.innerHTML =
-      '<div style="background:#fff;border-radius:16px;max-width:980px;width:96vw;max-height:92vh;overflow:auto;padding:18px;box-sizing:border-box;font-family:system-ui,sans-serif">' +
-      '<div style="text-align:center"><div style="font-size:20px;font-weight:900">' + esc(data.school || '') + '</div>' +
+    return '<div id="napora-special-print" style="background:#fff;border:1px solid #cbd5e1;border-radius:16px;padding:18px;box-sizing:border-box">' +
+      '<div style="text-align:center;color:#0f172a"><div style="font-size:20px;font-weight:900">' + esc(data.school || '') + '</div>' +
       '<div style="font-size:13px;color:#475569">' + esc(data.address || '') + '</div>' +
       '<div style="font-size:16px;font-weight:800;margin:8px 0;color:#14532d">' + esc(data.title || 'বিশেষ ক্লাস রুটিন') + '</div></div>' +
-      '<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;min-width:640px"><thead><tr><th style="border:1px solid #cbd5e1;padding:8px;background:#14532d;color:#fff">গ্রুপ</th>' + head + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
-      '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap">' +
+      '<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;min-width:640px"><thead><tr><th style="border:1px solid #94a3b8;padding:8px;background:#14532d;color:#fff">গ্রুপ</th>' + head + '</tr></thead><tbody>' + rows + '</tbody></table></div></div>' +
+      '<div class="no-print" style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap">' +
+      '<button id="napora-special-print-btn" class="btn btn-primary" type="button">🖨 প্রিন্ট / Save as PDF</button>' +
       (editing
-        ? '<button id="napora-special-save" style="padding:9px 18px;border:0;border-radius:999px;background:#15803d;color:#fff;font-weight:800;cursor:pointer">সেভ করুন</button><button id="napora-special-cancel" style="padding:9px 18px;border:0;border-radius:999px;background:#e2e8f0;font-weight:800;cursor:pointer">বাতিল</button>'
-        : '<button id="napora-special-edit" style="padding:9px 18px;border:0;border-radius:999px;background:#1d4ed8;color:#fff;font-weight:800;cursor:pointer">এডিট করুন</button>') +
-      '<button id="napora-special-close" style="padding:9px 18px;border:0;border-radius:999px;background:#0f172a;color:#fff;font-weight:800;cursor:pointer">বন্ধ করুন</button></div></div>';
-    modal.querySelector('#napora-special-close').onclick = () => { modal.style.display = 'none'; };
-    const editBtn = modal.querySelector('#napora-special-edit');
-    if (editBtn) editBtn.onclick = () => renderSpecial(modal, data, true);
-    const cancelBtn = modal.querySelector('#napora-special-cancel');
-    if (cancelBtn) cancelBtn.onclick = () => renderSpecial(modal, data, false);
-    const saveBtn = modal.querySelector('#napora-special-save');
+        ? '<button id="napora-special-save" class="btn" type="button" style="background:#15803d;color:#fff">সেভ করুন</button><button id="napora-special-cancel" class="btn btn-ghost" type="button">বাতিল</button>'
+        : '<button id="napora-special-edit" class="btn btn-ghost" type="button">এডিট করুন</button>') +
+      '</div>';
+  }
+  function printSpecial() {
+    const src = document.getElementById('napora-special-print');
+    if (!src) return;
+    const old = document.getElementById('napora-print-area');
+    if (old) old.remove();
+    const area = document.createElement('div');
+    area.id = 'napora-print-area';
+    area.innerHTML = src.outerHTML;
+    document.body.appendChild(area);
+    document.body.classList.add('napora-print-special');
+    const cleanup = () => { document.body.classList.remove('napora-print-special'); const a = document.getElementById('napora-print-area'); if (a) a.remove(); };
+    window.addEventListener('afterprint', cleanup, { once:true });
+    setTimeout(() => window.print(), 60);
+    setTimeout(cleanup, 4000);
+  }
+  function renderSpecialPanel(panel) {
+    if (!specialData) {
+      panel.innerHTML = '<div style="padding:20px;font-weight:700">বিশেষ রুটিন লোড হচ্ছে…</div>';
+      loadSpecial().then(() => renderSpecialPanel(panel));
+      return;
+    }
+    panel.innerHTML = specialHtml(specialData, specialEditing);
+    const printBtn = panel.querySelector('#napora-special-print-btn');
+    if (printBtn) printBtn.onclick = printSpecial;
+    const editBtn = panel.querySelector('#napora-special-edit');
+    if (editBtn) editBtn.onclick = () => { specialEditing = true; renderSpecialPanel(panel); };
+    const cancelBtn = panel.querySelector('#napora-special-cancel');
+    if (cancelBtn) cancelBtn.onclick = () => { specialEditing = false; renderSpecialPanel(panel); };
+    const saveBtn = panel.querySelector('#napora-special-save');
     if (saveBtn) saveBtn.onclick = async () => {
-      modal.querySelectorAll('textarea[data-g]').forEach(t => { data.groups[Number(t.dataset.g)].cells[Number(t.dataset.c)] = t.value; });
+      panel.querySelectorAll('textarea[data-g]').forEach(t => { specialData.groups[Number(t.dataset.g)].cells[Number(t.dataset.c)] = t.value; });
       saveBtn.textContent = 'সেভ হচ্ছে…'; saveBtn.disabled = true;
-      try { await api('records.put', { collection:'specialRoutines', id:'ssc-2027', value:data }); renderSpecial(modal, data, false); }
-      catch (e) { alert('সেভ হয়নি: ' + (e.message || e)); saveBtn.textContent = 'সেভ করুন'; saveBtn.disabled = false; }
+      try {
+        await api('records.put', { collection:'specialRoutines', id:'ssc-2027', value:specialData });
+        specialEditing = false; renderSpecialPanel(panel);
+      } catch (e) { alert('সেভ হয়নি: ' + (e.message || e)); saveBtn.textContent = 'সেভ করুন'; saveBtn.disabled = false; }
     };
   }
-  function openSpecial() {
-    let modal = document.getElementById('napora-special-modal');
-    if (!modal) {
-      modal = document.createElement('div'); modal.id = 'napora-special-modal';
-      modal.style.cssText = 'position:fixed;inset:0;z-index:99998;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:10px;box-sizing:border-box';
-      document.body.appendChild(modal);
+  function enhanceRoutineTab() {
+    const tablist = document.querySelector('div[role="tablist"][aria-label="ক্লাস রুটিন"]');
+    if (!tablist) return;
+    let tab = document.getElementById('napora-special-tab');
+    if (!tab) {
+      tab = document.createElement('button');
+      tab.id = 'napora-special-tab';
+      tab.type = 'button';
+      tab.className = 'btn';
+      tab.textContent = 'বিশেষ ক্লাস রুটিন (SSC-2027)';
+      tab.onclick = () => { specialOpen = true; enhanceRoutineTab(); };
+      tablist.appendChild(tab);
     }
-    modal.style.display = 'flex';
-    modal.innerHTML = '<div style="background:#fff;border-radius:16px;padding:24px;font:700 15px system-ui,sans-serif">বিশেষ রুটিন লোড হচ্ছে…</div>';
-    loadSpecial().then(d => renderSpecial(modal, d, false));
+    Array.prototype.forEach.call(tablist.querySelectorAll('button'), b => {
+      if (b.id !== 'napora-special-tab' && !b.dataset.naporaBound) {
+        b.dataset.naporaBound = '1';
+        b.addEventListener('click', () => { specialOpen = false; specialEditing = false; setTimeout(enhanceRoutineTab, 0); });
+      }
+    });
+    tab.style.background = specialOpen ? 'linear-gradient(135deg,#0f766e,#14532d)' : 'var(--surface)';
+    tab.style.color = specialOpen ? '#fff' : 'var(--ink)';
+    tab.style.borderColor = 'var(--line)';
+    const parent = tablist.parentElement;
+    if (!parent) return;
+    let panel = document.getElementById('napora-special-panel');
+    if (specialOpen && !panel) {
+      panel = document.createElement('div');
+      panel.id = 'napora-special-panel';
+      tablist.insertAdjacentElement('afterend', panel);
+      renderSpecialPanel(panel);
+    }
+    if (panel) panel.style.display = specialOpen ? '' : 'none';
+    Array.prototype.forEach.call(parent.children, child => {
+      if (child === tablist || child.id === 'napora-special-panel') return;
+      const want = specialOpen ? 'none' : '';
+      if (child.style.display !== want) child.style.display = want;
+    });
   }
-  function addSpecialButton() {
-    if (document.getElementById('napora-special-btn')) return;
-    const b = document.createElement('button');
-    b.id = 'napora-special-btn'; b.textContent = 'বিশেষ রুটিন (SSC-2027)';
-    b.style.cssText = 'position:fixed;left:10px;bottom:10px;z-index:99997;padding:10px 16px;border:0;border-radius:999px;color:#fff;font-size:13.5px;font-weight:800;cursor:pointer;box-shadow:0 8px 20px rgba(0,0,0,.28);background:linear-gradient(135deg,#15803d,#14532d);font-family:system-ui,sans-serif';
-    b.onclick = openSpecial;
-    document.body.appendChild(b);
+
+  /* ---------- ব্যবহারকারী মেনু: শর্টকাট + সাইড মেনু ---------- */
+  function openUsers() {
+    const adminBtn = document.getElementById('napora-admin-btn');
+    if (adminBtn) adminBtn.click();
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addSpecialButton);
-  else addSpecialButton();
+  function enhanceUsersMenu() {
+    const adminBtn = document.getElementById('napora-admin-btn');
+    if (!adminBtn) return;
+    const headings = document.querySelectorAll('h2');
+    for (let i = 0; i < headings.length; i++) {
+      if (headings[i].textContent.trim() === 'শর্টকাট') {
+        const box = headings[i].nextElementSibling;
+        if (box && !document.getElementById('napora-users-shortcut')) {
+          const b = document.createElement('button');
+          b.id = 'napora-users-shortcut';
+          b.type = 'button';
+          b.className = 'btn btn-ghost';
+          b.textContent = '👥 ব্যবহারকারী';
+          b.onclick = openUsers;
+          box.appendChild(b);
+        }
+        break;
+      }
+    }
+    const nav = document.querySelector('aside nav');
+    if (nav && !document.getElementById('napora-users-menu')) {
+      const b = document.createElement('button');
+      b.id = 'napora-users-menu';
+      b.type = 'button';
+      b.className = 'navitem min-h-[44px]';
+      b.textContent = '👥 ব্যবহারকারী';
+      b.onclick = openUsers;
+      nav.appendChild(b);
+    }
+  }
+
+  let enhanceTimer = null;
+  function enhance() {
+    try { enhanceRoutineTab(); } catch (e) {}
+    try { enhanceUsersMenu(); } catch (e) {}
+  }
+  function scheduleEnhance() {
+    if (enhanceTimer) return;
+    enhanceTimer = setTimeout(() => { enhanceTimer = null; enhance(); }, 250);
+  }
+  function startObserver() {
+    enhance();
+    const obs = new MutationObserver(scheduleEnhance);
+    obs.observe(document.body, { childList:true, subtree:true });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startObserver);
+  else startObserver();
 })();
 </script>
 
