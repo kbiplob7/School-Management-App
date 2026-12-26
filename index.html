@@ -4024,8 +4024,15 @@ annual2026-class9:37|ইসমাইল হোছাইন|১০ম|মান�
     if (seedPromise) return seedPromise;
     seedPromise = (async () => {
       const seed = parseSeed();
-      const d = await api('records.list', { collection:'students', limit:100 });
-      const existing = (d && d.records) || [];
+      const existing = [];
+      let cursor = 0;
+      for (let page = 0; page < 30; page++) {
+        const d = await api('records.list', { collection:'students', limit:100, cursor:cursor });
+        const rows = (d && d.records) || [];
+        existing.push(...rows);
+        if (!d || d.next_cursor == null || !rows.length) break;
+        cursor = d.next_cursor;
+      }
       const byKey = new Map();
       existing.forEach(r => { const v = r.value || {}; if (v.importedKey) byKey.set(v.importedKey, r); });
       const seedByKey = new Map(seed.map(s => [s.importedKey, s]));
@@ -8149,14 +8156,14 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     const d = dest.value || {};
     return { fromYear: sourceYear, toYear, fromClass: cls, fromSection: section, fromRoll: String(v.roll || ""), toClass: d.className, toSection: d.section, toDivision: d.division || d.group || "", toRoll: String(d.roll || ""), decision: DEC_PASS, exam: effectiveExam };
   };
+  const isSeededCohort = (v) => recordYear(v) === toYear && (v.previousClass === cls || v.annual2026?.previousClass === cls) && (v.previousSection || v.annual2026?.section || v.section) === section && (!!v.annual2026 || v.importedFrom === "annual2026" || !!v.promotion2027Applied);
   const pool = (students || []).filter((st) => {
     const v = st.value || {};
     const already = alreadyEntry(st);
     if (v.sample)
       return false;
     const inCohort = recordYear(v) === sourceYear && v.className === cls && v.section === section;
-    const seededCohort = recordYear(v) === toYear && v.previousClass === cls && (v.previousSection || v.section) === section && !!v.annual2026;
-    if (!inCohort && !seededCohort && !already)
+    if (!inCohort && !isSeededCohort(v) && !already)
       return false;
     if (senior && divisionFilter !== "সব") {
       const div = already ? already.fromDivision || "" : v.division || v.group || sectionDivision(classes, cls, section);
@@ -8168,7 +8175,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
   const subjects = examRecord ? resultSubjectsOf(examRecord) : [];
   const rowsRaw = pool.map((st) => {
     const already = alreadyEntry(st);
-    const seeded = !already && recordYear(st.value) === toYear && st.value.previousClass === cls && (st.value.previousSection || st.value.section) === section && !!st.value.annual2026;
+    const seeded = !already && isSeededCohort(st.value || {});
     const annual = seeded ? st.value.annual2026 : null;
     const calc = !seeded && examRecord ? calcMarks(subjects, examRecord.value.marks?.[st.id] || {}, st, cls, examDivision) : null;
     const failedRows = (calc?.rows || []).filter((r) => !r.optional && r.failed);
@@ -8244,7 +8251,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     });
     groups.forEach((list, key) => {
       const [tc, ts] = key.split("|");
-      const existing = (students || []).filter((st) => recordYear(st.value) === toYear && st.value.className === tc && st.value.section === ts && !st.value.sample && !(st.value.previousClass === cls && (st.value.previousSection || st.value.section) === section && st.value.annual2026) && !actionable.some((r) => r.st.id === st.id));
+      const existing = (students || []).filter((st) => recordYear(st.value) === toYear && st.value.className === tc && st.value.section === ts && !st.value.sample && !isSeededCohort(st.value || {}) && !actionable.some((r) => r.st.id === st.id));
       const offset = existing.reduce((m, st) => Math.max(m, Number(toEn(String(st.value.roll))) || 0), 0);
       [...list].sort((a, b) => (a.merit || 9999) - (b.merit || 9999) || (Number(toEn(String(a.oldRoll))) || 0) - (Number(toEn(String(b.oldRoll))) || 0)).forEach((r, i) => {
         proposedRoll[r.st.id] = offset + i + 1;
@@ -8267,7 +8274,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
         if (!seen.has(key))
           seen.set(key, []);
         seen.get(key).push(r);
-        const clash = (students || []).find((st) => st.id !== r.st.id && recordYear(st.value) === toYear && st.value.className === t.toClass && st.value.section === t.toSection && !st.value.sample && !(st.value.previousClass === cls && (st.value.previousSection || st.value.section) === section && st.value.annual2026) && (Number(toEn(String(st.value.roll))) || 0) === rollNum && !actionable.some((x) => x.st.id === st.id));
+        const clash = (students || []).find((st) => st.id !== r.st.id && recordYear(st.value) === toYear && st.value.className === t.toClass && st.value.section === t.toSection && !st.value.sample && !isSeededCohort(st.value || {}) && (Number(toEn(String(st.value.roll))) || 0) === rollNum && !actionable.some((x) => x.st.id === st.id));
         if (clash)
           errors.push(`${t.toClass} শ্রেণি, শাখা ${t.toSection}-এ রোল ${bn(rollNum)} ইতিমধ্যে ${clash.value.name}-এর আছে — ${r.st.value.name}-এর রোল বদলান।`);
       }
@@ -8585,7 +8592,10 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
   }, "ভিত্তি পরীক্ষা: ", effectiveExam) : /* @__PURE__ */ React.createElement("span", {
     className: "subject-chip",
     style: { background: "#b45309" }
-  }, "বার্ষিক ফল পাওয়া যায়নি")), !annualName && examNames.length > 0 && /* @__PURE__ */ React.createElement("p", {
+  }, "বার্ষিক ফল পাওয়া যায়নি"), /* @__PURE__ */ React.createElement("span", {
+    className: "subject-chip",
+    style: { background: "#7c2d12" }
+  }, "আসল তালিকা সংস্করণ")), !annualName && examNames.length > 0 && /* @__PURE__ */ React.createElement("p", {
     className: "rounded-xl px-3 py-2 mt-3 font-semibold flex gap-2",
     style: { background: "#fffbeb", color: "#92400e", border: "1px solid #fcd34d" }
   }, /* @__PURE__ */ React.createElement(AlertTriangle, {
