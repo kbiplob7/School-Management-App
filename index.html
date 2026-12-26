@@ -13,6 +13,7 @@
 </style>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Napora index: promotion simple flow v2 -->
   <title>নাপোড়া শেখেরখীল উচ্চবিদ্যালয় — স্কুল ম্যানেজমেন্ট</title>
   
   <link rel="manifest" href="manifest.json">
@@ -6901,7 +6902,7 @@ const NAV = [
   { id: "routine", label: "ক্লাস রুটিন", icon: CalendarDays },
   { id: "attendance", label: "দৈনিক হাজিরা", icon: ClipboardCheck },
   { id: "results", label: "পরীক্ষা ও ফলাফল", icon: FileBarChart },
-  { id: "promotion", label: "শিক্ষাবর্ষ সমাপনী ও প্রমোশন", icon: ScrollText },
+  { id: "promotion", label: "প্রমোশন", icon: ScrollText },
   { id: "fees", label: "ফি ও হিসাব", icon: Wallet },
   { id: "accounts", label: "হিসাব-নিকাশ", icon: Landmark },
   { id: "admissions", label: "অনলাইন ভর্তি", icon: UserPlus },
@@ -8080,10 +8081,10 @@ function Info({ label, value }) {
 const NEXT_CLASS = { "৬ষ্ঠ": "৭ম", "৭ম": "৮ম", "৮ম": "৯ম", "৯ম": "১০ম" };
 const DEC_PASS = "উত্তীর্ণ", DEC_COND = "শর্তসাপেক্ষ উত্তীর্ণ", DEC_REPEAT = "একই শ্রেণিতে পুনরাবৃত্তি", DEC_FAREWELL = "এসএসসি পরীক্ষার্থী/বিদায়ী", DEC_SKIP = "এবার বাদ রাখুন";
 function PromotionModule({ students, results, classes, settings, knownYears, saveRec, saveSettings, flash, setErr, busy, setBusy }) {
-  const [sourceYear, setSourceYear] = useState(extractYear(settings.academicYear) || "2026");
+  const [sourceYear, setSourceYear] = useState(() => { const y = extractYear(settings.academicYear) || "2026"; const hasAnnual = (results || []).some((r) => recordYear(r.value || {}) === y && String(r.value?.exam || "").includes("বার্ষিক") && !String(r.value?.exam || "").includes("অর্ধ")); return hasAnnual ? y : String((parseInt(y, 10) || 2027) - 1); });
   const [cls, setCls] = useState(classes[0]?.name || "৬ষ্ঠ");
   const [section, setSection] = useState(classes[0]?.sections[0]?.name || "ক");
-  const [divisionFilter, setDivisionFilter] = useState(sectionDivision(classes, classes[0]?.name || "৬ষ্ঠ", classes[0]?.sections[0]?.name || "ক") || "সব");
+  const [divisionFilter, setDivisionFilter] = useState("সব");
   const [examChoice, setExamChoice] = useState(null);
   const [decisions, setDecisions] = useState({});
   const [targetDiv, setTargetDiv] = useState({});
@@ -8108,6 +8109,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     setBulkSec("");
     setConfirmMode(null);
     setProgress("");
+    setBulkChoice("0");
   };
   const yearOptions = Array.from(new Set([
     sourceYear,
@@ -8126,12 +8128,27 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     return true;
   });
   const examNames = Array.from(new Set(cohortResults.map((r) => String(r.value.exam || "")).filter(Boolean)));
-  const annualName = examNames.find((n) => n.includes("বার্ষিক") && !n.includes("অর্ধ")) || "";
+  const annualName = examNames.find((n) => n.includes("বার্ষিক") && !n.includes("অর্ধ")) || examNames[examNames.length - 1] || "";
   const effectiveExam = examChoice !== null ? examChoice : annualName;
   const examRecord = effectiveExam ? [...cohortResults].reverse().find((r) => String(r.value.exam || "") === effectiveExam) : null;
   const examDivision = examRecord?.value.division || examRecord?.value.group || (senior && divisionFilter !== "সব" ? divisionFilter : sectionDivision(classes, cls, section));
   const historyOf = (st) => Array.isArray(st.value.promotionHistory) ? st.value.promotionHistory : [];
-  const alreadyEntry = (st) => historyOf(st).find((h) => String(h.fromYear) === sourceYear && h.fromClass === cls && h.fromSection === section);
+  const alreadyEntry = (st) => {
+    const h = historyOf(st).find((x) => String(x.fromYear) === sourceYear && x.fromClass === cls && x.fromSection === section);
+    if (h)
+      return h;
+    const v = st.value || {};
+    if (recordYear(v) !== sourceYear || v.className !== cls || v.section !== section)
+      return null;
+    const dest = (students || []).find((x) => {
+      const d = x.value || {};
+      return x.id !== st.id && recordYear(d) === toYear && d.previousClass === cls && (d.previousSection || d.section) === section && String(toEn(String(d.previousRoll || ""))) === String(toEn(String(v.roll || ""))) && String(d.name || "").trim() === String(v.name || "").trim();
+    });
+    if (!dest)
+      return null;
+    const d = dest.value || {};
+    return { fromYear: sourceYear, toYear, fromClass: cls, fromSection: section, fromRoll: String(v.roll || ""), toClass: d.className, toSection: d.section, toDivision: d.division || d.group || "", toRoll: String(d.roll || ""), decision: DEC_PASS, exam: effectiveExam };
+  };
   const pool = (students || []).filter((st) => {
     const v = st.value || {};
     const already = alreadyEntry(st);
@@ -8196,8 +8213,8 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     const toSenior = toClass === "৯ম" || toClass === "১০ম";
     let toSection = section, toDivision = "";
     if (promoted && cls === "৮ম") {
-      toSection = targetSec[r.st.id] || "";
-      toDivision = targetDiv[r.st.id] || (toSection ? sectionDivision(classes, toClass, toSection) : "");
+      toSection = targetSec[r.st.id] || section;
+      toDivision = targetDiv[r.st.id] || sectionDivision(classes, toClass, toSection) || r.st.value.division || r.st.value.group || "";
     } else if (promoted && cls === "৯ম") {
       toSection = targetSec[r.st.id] || section;
       toDivision = targetDiv[r.st.id] || sectionDivision(classes, toClass, toSection) || r.st.value.division || r.st.value.group || "";
@@ -8228,7 +8245,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
   }
   const rollOf = (r) => rollOverride[r.st.id] !== undefined ? rollOverride[r.st.id] : String(proposedRoll[r.st.id] || "");
   const errors = [];
-  if (effectiveExam && actionable.length) {
+  if (actionable.length) {
     const seen = new Map;
     actionable.filter((r) => decisionOf(r) !== DEC_FAREWELL).forEach((r) => {
       const t = targetOf(r);
@@ -8257,40 +8274,40 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
   const countDec = (d) => displayRows.filter((r) => !r.already && decisionOf(r) === d).length;
   const summary = [
     ["মোট শিক্ষার্থী", displayRows.length],
-    ["উত্তীর্ণ", countDec(DEC_PASS)],
-    ["শর্তসাপেক্ষ উত্তীর্ণ", countDec(DEC_COND)],
-    ["পুনরাবৃত্তি", countDec(DEC_REPEAT)],
-    ["বিদায়ী", countDec(DEC_FAREWELL)],
-    ["ফলাফল পাওয়া যায়নি", displayRows.filter((r) => !r.hasResult).length],
-    ["ইতিমধ্যে প্রমোশন হয়েছে", displayRows.filter((r) => r.already).length],
-    ["বাদ রাখা", countDec(DEC_SKIP)]
+    ["প্রমোশন পাবে", countDec(DEC_PASS) + countDec(DEC_COND) + countDec(DEC_FAREWELL)],
+    ["প্রমোশন পাবে না", countDec(DEC_REPEAT) + countDec(DEC_SKIP)],
+    ["ইতিমধ্যে প্রমোশন হয়েছে", displayRows.filter((r) => r.already).length]
   ];
   
   const bulkOptions = [
-    { id: "0", label: "ক) শুধু পাশকৃত শিক্ষার্থী", max: 0 },
-    { id: "1", label: "খ) ১ বিষয়ে ফেল পর্যন্ত", max: 1 },
-    { id: "2", label: "গ) ২ বিষয়ে ফেল পর্যন্ত", max: 2 },
-    { id: "3", label: "ঘ) ৩ বিষয়ে ফেল পর্যন্ত", max: 3 },
-    { id: "4", label: "ঙ) ৪ বিষয়ে ফেল পর্যন্ত", max: 4 },
-    { id: "5", label: "চ) ৫ বিষয়ে ফেল পর্যন্ত", max: 5 },
-    { id: "6", label: "ছ) ৬ বিষয়ে ফেল পর্যন্ত", max: 6 },
-    { id: "10", label: "জ) ৭,৮,৯,১০ বিষয়ে ফেল পর্যন্ত", max: 10 },
-    { id: "all", label: "ঝ) সব শিক্ষার্থী", max: 999 }
+    { id: "0", label: "শুধু পাশ", max: 0 },
+    { id: "1", label: "১ বিষয়ে ফেলসহ প্রমোশন", max: 1 },
+    { id: "2", label: "২ বিষয়ে ফেলসহ প্রমোশন", max: 2 },
+    { id: "3", label: "৩ বিষয়ে ফেলসহ প্রমোশন", max: 3 },
+    { id: "4", label: "৪ বিষয়ে ফেলসহ প্রমোশন", max: 4 },
+    { id: "5", label: "৫ বিষয়ে ফেলসহ প্রমোশন", max: 5 },
+    { id: "6", label: "৬ বিষয়ে ফেলসহ প্রমোশন", max: 6 },
+    { id: "7", label: "৭ বিষয়ে ফেলসহ প্রমোশন", max: 7 },
+    { id: "8", label: "৮ বিষয়ে ফেলসহ প্রমোশন", max: 8 },
+    { id: "9", label: "৯ বিষয়ে ফেলসহ প্রমোশন", max: 9 },
+    { id: "all", label: "সবাইকে প্রমোশন", max: 999 }
   ];
   const bulkRows = displayRows.filter((r) => !r.already);
   const bulkOpt = bulkOptions.find((o) => o.id === bulkChoice) || bulkOptions[0];
-  const bulkExactCount = (opt) => opt.id === "all" ? bulkRows.length : bulkRows.filter((r) => r.hasResult && (opt.id === "10" ? r.failedCount >= 7 && r.failedCount <= 10 : r.failedCount === opt.max)).length;
+  const bulkExactCount = (opt) => opt.id === "all" ? bulkRows.length : bulkRows.filter((r) => r.hasResult && r.failedCount <= opt.max).length;
   const bulkPromoteCount = bulkRows.filter((r) => bulkChoice === "all" ? true : r.hasResult && r.failedCount <= bulkOpt.max).length;
-  const bulkRepeatCount = bulkRows.filter((r) => bulkChoice !== "all" && r.hasResult && r.failedCount > bulkOpt.max).length;
+  const bulkRepeatCount = bulkRows.length - bulkPromoteCount;
   const bulkNoResultCount = bulkRows.filter((r) => !r.hasResult).length;
-  const applyBulkChoice = () => {
+  const applyBulkChoice = (choiceId) => {
+    const choice = choiceId || bulkChoice;
+    const opt = bulkOptions.find((o) => o.id === choice) || bulkOptions[0];
     const next = { ...decisions };
     let promoted = 0, repeat = 0, skipped = 0;
     bulkRows.forEach((r) => {
       let dec;
       if (!r.hasResult)
-        dec = bulkChoice === "all" ? cls === "১০ম" ? DEC_FAREWELL : DEC_COND : DEC_SKIP;
-      else if (r.failedCount <= bulkOpt.max)
+        dec = choice === "all" ? cls === "১০ম" ? DEC_FAREWELL : DEC_COND : DEC_SKIP;
+      else if (r.failedCount <= opt.max)
         dec = cls === "১০ম" ? DEC_FAREWELL : r.failedCount === 0 ? DEC_PASS : DEC_COND;
       else
         dec = DEC_REPEAT;
@@ -8304,7 +8321,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     });
     setDecisions(next);
     setRollOverride({});
-    flash(`এক ক্লিকে সিদ্ধান্ত বসানো হয়েছে: প্রমোশন ${bn(promoted)} জন, পুনরাবৃত্তি ${bn(repeat)} জন${skipped ? `, বাদ ${bn(skipped)} জন` : ""}। প্রিভিউ দেখে “নিশ্চিত করুন” চাপুন।`);
+    flash(`হিসাব বসানো হয়েছে: প্রমোশন পাবে ${bn(promoted)} জন, পাবে না ${bn(repeat + skipped)} জন। তালিকা দেখে “প্রমোশন নিশ্চিত করুন” চাপুন।`);
   };
   const batches = new Map;
   (students || []).forEach((st) => historyOf(st).forEach((h) => {
@@ -8465,20 +8482,20 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     className: "font-bold flex-1 min-w-[220px]"
   }, effectiveExam ? /* @__PURE__ */ React.createElement(React.Fragment, null, "ভিত্তি: ", /* @__PURE__ */ React.createElement("span", {
     style: { color: "var(--primary)" }
-  }, effectiveExam), " · শিক্ষাবর্ষ ", bn(sourceYear), " ", "→", " ", bn(toYear), " · প্রমোশন হবে ", bn(actionable.length), " জনের") : "আগে পরীক্ষা বাছুন — পরীক্ষা না বাছলে প্রমোশন করা যাবে না।"), /* @__PURE__ */ React.createElement("button", {
+  }, effectiveExam), " · শিক্ষাবর্ষ ", bn(sourceYear), " ", "→", " ", bn(toYear), " · প্রমোশন হবে ", bn(actionable.length), " জনের") : "বার্ষিক ফল পাওয়া যায়নি। শুধু “সবাইকে প্রমোশন” অপশন চলবে।"), /* @__PURE__ */ React.createElement("button", {
     className: "btn btn-primary",
-    disabled: busy || !effectiveExam || !actionable.length || errors.length > 0,
+    disabled: busy || !actionable.length || errors.length > 0,
     onClick: () => setConfirmMode("promote")
   }, /* @__PURE__ */ React.createElement(GraduationCap, {
     size: 17
-  }), "নিশ্চিত করুন"));
+  }), "প্রমোশন নিশ্চিত করুন"));
   return /* @__PURE__ */ React.createElement("div", {
     className: "space-y-4"
   }, /* @__PURE__ */ React.createElement("section", {
     className: "card p-4 sm:p-5"
   }, /* @__PURE__ */ React.createElement("div", {
-    className: "grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3"
-  }, /* @__PURE__ */ React.createElement(Field, {
+    className: "grid grid-cols-2 gap-3"
+  }, /* @__PURE__ */ false && React.createElement(Field, {
     label: "উৎস শিক্ষাবর্ষ"
   }, /* @__PURE__ */ React.createElement("select", {
     value: sourceYear,
@@ -8491,7 +8508,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     key: y,
     value: y
   }, bn(y))))), /* @__PURE__ */ React.createElement(Field, {
-    label: "শ্রেণি"
+    label: "১) শ্রেণি বাছুন"
   }, /* @__PURE__ */ React.createElement("select", {
     value: cls,
     onChange: (e) => {
@@ -8499,26 +8516,26 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
       const sec = c?.sections[0]?.name || "ক";
       setCls(e.target.value);
       setSection(sec);
-      setDivisionFilter(sectionDivision(classes, e.target.value, sec) || "সব");
+      setDivisionFilter("সব");
       setExamChoice(null);
       resetDraft();
     }
   }, classes.map((c) => /* @__PURE__ */ React.createElement("option", {
     key: c.id
   }, c.name)))), /* @__PURE__ */ React.createElement(Field, {
-    label: "শাখা"
+    label: "২) শাখা বাছুন"
   }, /* @__PURE__ */ React.createElement("select", {
     value: section,
     onChange: (e) => {
       setSection(e.target.value);
-      setDivisionFilter(sectionDivision(classes, cls, e.target.value) || "সব");
+      setDivisionFilter("সব");
       setExamChoice(null);
       resetDraft();
     }
   }, (classObj?.sections || []).map((s) => /* @__PURE__ */ React.createElement("option", {
     key: s.id,
     value: s.name
-  }, sectionLabel(classes, cls, s.name))))), senior && /* @__PURE__ */ React.createElement(Field, {
+  }, sectionLabel(classes, cls, s.name))))), false && /* @__PURE__ */ React.createElement(Field, {
     label: "বিভাগ"
   }, /* @__PURE__ */ React.createElement("select", {
     value: divisionFilter,
@@ -8531,7 +8548,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     value: "সব"
   }, "সব বিভাগ"), GROUPS.map((g) => /* @__PURE__ */ React.createElement("option", {
     key: g
-  }, g)))), /* @__PURE__ */ React.createElement(Field, {
+  }, g)))), /* @__PURE__ */ false && React.createElement(Field, {
     label: "পরীক্ষা (প্রমোশনের ভিত্তি)"
   }, /* @__PURE__ */ React.createElement("select", {
     value: effectiveExam,
@@ -8558,7 +8575,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
   }, "ভিত্তি পরীক্ষা: ", effectiveExam) : /* @__PURE__ */ React.createElement("span", {
     className: "subject-chip",
     style: { background: "#b45309" }
-  }, "ভিত্তি পরীক্ষা বাছা হয়নি")), !annualName && examNames.length > 0 && /* @__PURE__ */ React.createElement("p", {
+  }, "বার্ষিক ফল পাওয়া যায়নি")), !annualName && examNames.length > 0 && /* @__PURE__ */ React.createElement("p", {
     className: "rounded-xl px-3 py-2 mt-3 font-semibold flex gap-2",
     style: { background: "#fffbeb", color: "#92400e", border: "1px solid #fcd34d" }
   }, /* @__PURE__ */ React.createElement(AlertTriangle, {
@@ -8570,7 +8587,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
   }, /* @__PURE__ */ React.createElement(AlertTriangle, {
     size: 18,
     className: "shrink-0"
-  }), /* @__PURE__ */ React.createElement("span", null, "শিক্ষাবর্ষ ", bn(sourceYear), "-এ ", cls, " শ্রেণি, শাখা ", section, "-এর কোনো পরীক্ষার ফলাফল নেই — আগে “পরীক্ষা ও ফলাফল” থেকে ফলাফল যোগ করুন।")), progress && /* @__PURE__ */ React.createElement("p", {
+  }), /* @__PURE__ */ React.createElement("span", null, "শিক্ষাবর্ষ ", bn(sourceYear), "-এ ", cls, " শ্রেণি, শাখা ", section, "-এর বার্ষিক পরীক্ষার ফলাফল পাওয়া যায়নি। শুধু “সবাইকে প্রমোশন” অপশন চলবে।")), progress && /* @__PURE__ */ React.createElement("p", {
     className: "font-bold mt-3",
     role: "status"
   }, progress)), latestBatch && /* @__PURE__ */ React.createElement("section", {
@@ -8583,7 +8600,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     onClick: () => setConfirmMode("undo")
   }, /* @__PURE__ */ React.createElement(RotateCcw, {
     size: 16
-  }), "সর্বশেষ প্রমোশন ফিরিয়ে নিন (Undo)")), !effectiveExam ? /* @__PURE__ */ React.createElement("p", {
+  }), "সর্বশেষ প্রমোশন ফিরিয়ে নিন (Undo)")), false ? /* @__PURE__ */ React.createElement("p", {
     className: "card p-5 font-semibold"
   }, "এই শ্রেণি-শাখায় শিক্ষার্থী ", bn(pool.length), " জন। প্রিভিউ দেখতে ওপরে প্রমোশনের ভিত্তি পরীক্ষা বাছুন।") : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("section", {
     className: "grid grid-cols-2 sm:grid-cols-4 gap-2 text-center"
@@ -8600,10 +8617,10 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     className: "card p-4"
   }, React.createElement("p", {
     className: "font-bold"
-  }, "এক ক্লিকে প্রমোশনের সিদ্ধান্ত বসান (একজন একজন করে নয়)"), React.createElement("p", {
+  }, "৩) অপশন বাছুন"), React.createElement("p", {
     className: "text-sm mt-1",
     style: { color: "var(--muted)" }
-  }, "একটা অপশন বেছে “সবার জন্য বসান” চাপুন। যেমন “৩ বিষয়ে ফেল পর্যন্ত” বাছলে পাশকৃত এবং ১, ২ ও ৩ বিষয়ে ফেল সবাই প্রমোশন পাবে; ৪ বা তার বেশি বিষয়ে ফেল হলে একই শ্রেণিতে পুনরাবৃত্তি হবে। পাশকৃতরা “উত্তীর্ণ”, ফেলসহ প্রমোশন পাওয়ারা “শর্তসাপেক্ষ উত্তীর্ণ” হবে। ফলাফল নেই এমন শিক্ষার্থী শুধু “সব শিক্ষার্থী” বাছলেই প্রমোশনে যাবে, নইলে বাদ থাকবে।"), React.createElement("div", {
+  }, "অপশনে চাপ দিলেই হিসাব বসে যাবে। প্রতিটা অপশনের পাশে লেখা আছে ওই অপশনে কতজন প্রমোশন পাবে। তালিকা দেখে নিচের “প্রমোশন নিশ্চিত করুন” বাটনে চাপুন।"), React.createElement("div", {
     className: "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 mt-3"
   }, bulkOptions.map((opt) => React.createElement("label", {
     key: opt.id,
@@ -8614,7 +8631,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     name: "bulk-promotion-choice",
     value: opt.id,
     checked: bulkChoice === opt.id,
-    onChange: () => setBulkChoice(opt.id)
+    onChange: () => { setBulkChoice(opt.id); applyBulkChoice(opt.id); }
   }), React.createElement("span", {
     className: "flex-1"
   }, opt.label), React.createElement("span", {
@@ -8624,11 +8641,11 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     className: "flex flex-wrap items-center gap-3 mt-3"
   }, React.createElement("p", {
     className: "font-bold flex-1 min-w-[220px]"
-  }, "এই অপশনে প্রমোশন পাবে ", bn(bulkPromoteCount), " জন · পুনরাবৃত্তি ", bn(bulkRepeatCount), " জন", bulkChoice !== "all" && bulkNoResultCount ? ` · ফলাফল নেই ${bn(bulkNoResultCount)} জন বাদ থাকবে` : ""), React.createElement("button", {
+  }, "মোট ", bn(bulkRows.length), " জন · প্রমোশন পাবে ", bn(bulkPromoteCount), " জন · পাবে না ", bn(bulkRepeatCount), " জন"), React.createElement("button", {
     className: "btn btn-primary",
-    disabled: busy || !bulkRows.length,
-    onClick: applyBulkChoice
-  }, "সবার জন্য বসান"))), cls === "৮ম" && actionable.some((r) => decisionOf(r) === DEC_PASS || decisionOf(r) === DEC_COND) && /* @__PURE__ */ React.createElement("section", {
+    disabled: busy || !bulkRows.length || errors.length > 0,
+    onClick: () => { applyBulkChoice(bulkChoice); setConfirmMode("promote"); }
+  }, "প্রমোশন নিশ্চিত করুন"))), false && actionable.some((r) => decisionOf(r) === DEC_PASS || decisionOf(r) === DEC_COND) && /* @__PURE__ */ React.createElement("section", {
     className: "card p-4"
   }, /* @__PURE__ */ React.createElement("p", {
     className: "font-bold mb-2"
@@ -8687,7 +8704,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
   }, displayRows.map((r) => {
     const v = r.st.value, dec = decisionOf(r), t = targetOf(r);
     const promoted = dec === DEC_PASS || dec === DEC_COND;
-    const showTargetChoice = !r.already && promoted && (cls === "৮ম" || cls === "৯ম");
+    const showTargetChoice = false;
     return /* @__PURE__ */ React.createElement("article", {
       key: r.st.id,
       className: "card p-4",
@@ -8718,47 +8735,13 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     }, "শিক্ষাবর্ষ ", bn(r.already.fromYear), " থেকে", " ", r.already.decision, " — এখন ", r.already.toClass, " শ্রেণি, শাখা ", r.already.toSection, r.already.toDivision ? ` (${r.already.toDivision})` : "", ", রোল ", bn(r.already.toRoll), "। একই শিক্ষাবর্ষে দ্বিতীয়বার প্রমোশন দেওয়া যাবে না।") : /* @__PURE__ */ React.createElement(React.Fragment, null, !r.hasResult && /* @__PURE__ */ React.createElement("p", {
       className: "text-sm font-semibold mt-2",
       style: { color: "#92400e" }
-    }, "ফলাফল না থাকায় স্বয়ংক্রিয়ভাবে প্রমোশন দেওয়া হয়নি — সিদ্ধান্ত নিজে বদলালে তবেই প্রমোশনে যাবে।"), /* @__PURE__ */ React.createElement("div", {
-      className: "grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3"
-    }, /* @__PURE__ */ React.createElement(Field, {
-      label: "সিদ্ধান্ত"
-    }, /* @__PURE__ */ React.createElement("select", {
-      value: dec,
-      onChange: (e) => {
-        setDecisions((prev) => ({ ...prev, [r.st.id]: e.target.value }));
-        clearRoll(r.st.id);
-      }
-    }, decisionOptions.map((d) => /* @__PURE__ */ React.createElement("option", {
-      key: d
-    }, d)))), showTargetChoice && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Field, {
-      label: `${NEXT_CLASS[cls]} শ্রেণির বিভাগ`
-    }, /* @__PURE__ */ React.createElement("select", {
-      value: t.toDivision,
-      onChange: (e) => setTargetDivision(r, e.target.value)
-    }, /* @__PURE__ */ React.createElement("option", {
-      value: ""
-    }, "বিভাগ বাছুন…"), GROUPS.map((g) => /* @__PURE__ */ React.createElement("option", {
-      key: g
-    }, g)))), /* @__PURE__ */ React.createElement(Field, {
-      label: `${NEXT_CLASS[cls]} শ্রেণির শাখা`
-    }, /* @__PURE__ */ React.createElement("select", {
-      value: t.toSection,
-      onChange: (e) => setTargetSection(r, e.target.value)
-    }, /* @__PURE__ */ React.createElement("option", {
-      value: ""
-    }, "শাখা বাছুন…"), targetSections(NEXT_CLASS[cls], t.toDivision).map((s) => /* @__PURE__ */ React.createElement("option", {
-      key: s.id,
-      value: s.name
-    }, sectionLabel(classes, NEXT_CLASS[cls], s.name)))))), dec !== DEC_SKIP && dec !== DEC_FAREWELL && /* @__PURE__ */ React.createElement(Field, {
-      label: "নতুন রোল"
-    }, /* @__PURE__ */ React.createElement("input", {
-      inputMode: "numeric",
-      value: bn(rollOf(r)),
-      onChange: (e) => setRollOverride((prev) => ({ ...prev, [r.st.id]: toEn(e.target.value).replace(/\D/g, "") }))
-    }))), /* @__PURE__ */ React.createElement("p", {
+    }, "ফলাফল পাওয়া যায়নি। শুধু “সবাইকে প্রমোশন” অপশনে প্রমোশন পাবে।"), React.createElement("p", {
+      className: "font-bold mt-3",
+      style: { color: promoted || dec === DEC_FAREWELL ? "#15803d" : "#b3261e" }
+    }, promoted ? "প্রমোশন পাবে" : dec === DEC_FAREWELL ? "বিদায়ী হবে" : "প্রমোশন পাবে না"), /* @__PURE__ */ React.createElement("p", {
       className: "font-semibold mt-2 text-sm",
       style: { color: "var(--muted)" }
-    }, dec === DEC_SKIP ? "এইবার প্রমোশনে যাবে না — রেকর্ড আগের মতোই থাকবে।" : dec === DEC_FAREWELL ? `রেকর্ড মুছবে না; status হবে “${DEC_FAREWELL}”, শ্রেণি/শাখা/রোল আগেরটাই থাকবে।` : /* @__PURE__ */ React.createElement(React.Fragment, null, "গন্তব্য: ", /* @__PURE__ */ React.createElement("b", {
+    }, dec === DEC_SKIP ? "প্রমোশন পাবে না।" : dec === DEC_FAREWELL ? `রেকর্ড মুছবে না; status হবে “${DEC_FAREWELL}”, শ্রেণি/শাখা/রোল আগেরটাই থাকবে।` : /* @__PURE__ */ React.createElement(React.Fragment, null, "গন্তব্য: ", /* @__PURE__ */ React.createElement("b", {
       style: { color: "var(--ink)" }
     }, t.toClass, " শ্রেণি", t.toSection ? `, শাখা ${sectionLabel(classes, t.toClass, t.toSection)}` : ", শাখা বাছা হয়নি", t.toDivision && !t.toSection ? ` (${t.toDivision})` : "", " · শিক্ষাবর্ষ ", bn(toYear), " · রোল ", bn(rollOf(r) || "—"))))));
   })), actionBar), confirmMode && /* @__PURE__ */ React.createElement("div", {
@@ -8771,7 +8754,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     className: "serif font-bold text-xl mb-2"
   }, "প্রমোশন নিশ্চিত করুন"), /* @__PURE__ */ React.createElement("p", {
     className: nameCls
-  }, /* @__PURE__ */ React.createElement("b", null, effectiveExam), "-এর ভিত্তিতে ", cls, " শ্রেণি, শাখা ", section, "-এর", " ", /* @__PURE__ */ React.createElement("b", null, bn(actionable.length), " জন"), " শিক্ষার্থীর রেকর্ড হালনাগাদ হবে (শিক্ষাবর্ষ ", bn(sourceYear), " ", "→", " ", bn(toYear), "): উত্তীর্ণ ", bn(countDec(DEC_PASS)), " জন, শর্তসাপেক্ষ ", bn(countDec(DEC_COND)), " জন, পুনরাবৃত্তি ", bn(countDec(DEC_REPEAT)), " জন, বিদায়ী ", bn(countDec(DEC_FAREWELL)), " জন। আগের ফলাফল, হাজিরা ও পেমেন্টের সংযোগ একই রেকর্ডে থাকবে।"), /* @__PURE__ */ React.createElement("label", {
+  }, /* @__PURE__ */ React.createElement("b", null, effectiveExam || "ফলাফল ছাড়া"), effectiveExam ? "-এর ভিত্তিতে " : " ", cls, " শ্রেণি, শাখা ", section, "-এর", " ", /* @__PURE__ */ React.createElement("b", null, bn(actionable.length), " জন"), " শিক্ষার্থীর রেকর্ড হালনাগাদ হবে (শিক্ষাবর্ষ ", bn(sourceYear), " ", "→", " ", bn(toYear), "): উত্তীর্ণ ", bn(countDec(DEC_PASS)), " জন, শর্তসাপেক্ষ ", bn(countDec(DEC_COND)), " জন, পুনরাবৃত্তি ", bn(countDec(DEC_REPEAT)), " জন, বিদায়ী ", bn(countDec(DEC_FAREWELL)), " জন। আগের ফলাফল, হাজিরা ও পেমেন্টের সংযোগ একই রেকর্ডে থাকবে।"), /* @__PURE__ */ React.createElement("label", {
     className: "flex items-start gap-2 font-semibold mt-4",
     style: { color: "var(--ink)" }
   }, /* @__PURE__ */ React.createElement("input", {
