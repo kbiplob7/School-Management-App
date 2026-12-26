@@ -3999,6 +3999,7 @@ annual2026-class9:37|ইসমাইল হোছাইন|১০ম|মান�
         annual2026:{ previousClass:p[5], combinedMerit:p[7], branchMerit:p[8], section:p[6], roll:p[4], total:p[9], gpa:p[10], grade:grade, exam:'বার্ষিক পরীক্ষা ২০২৬', division:p[12] || '', gender:p[13] || '' } };
     });
   }
+  try { window.__naporaAnnual2026Seed = parseSeed(); } catch (e) {}
   async function api(action, args) {
     const res = await prevFetch('actions', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({action:action, args:args}) });
     const j = await res.json().catch(() => ({}));
@@ -7358,6 +7359,8 @@ function App() {
         pendingKeys.current.delete(fingerprint);
       }
       try {
+        if (col === "students" && Array.isArray(value?.promotionHistory))
+          throw new Error("local-update");
         setters[col](await listCol(col));
       } catch {
         setters[col]((prev) => existingId ? prev.map((r) => r.id === existingId ? rec : r) : prev.some((r) => r.id === rec.id) ? prev : [...prev, rec]);
@@ -8157,7 +8160,10 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     return { fromYear: sourceYear, toYear, fromClass: cls, fromSection: section, fromRoll: String(v.roll || ""), toClass: d.className, toSection: d.section, toDivision: d.division || d.group || "", toRoll: String(d.roll || ""), decision: DEC_PASS, exam: effectiveExam };
   };
   const isSeededCohort = (v) => recordYear(v) === toYear && (v.previousClass === cls || v.annual2026?.previousClass === cls) && (v.previousSection || v.annual2026?.section || v.section) === section && (!!v.annual2026 || v.importedFrom === "annual2026" || !!v.promotion2027Applied);
-  const pool = (students || []).filter((st) => {
+  const existingImportedKeys = new Set((students || []).map((st) => st.value?.importedKey).filter(Boolean));
+  const virtualSeedStudents = (typeof window !== "undefined" && Array.isArray(window.__naporaAnnual2026Seed) ? window.__naporaAnnual2026Seed : []).filter((v) => v.importedKey && !existingImportedKeys.has(v.importedKey)).map((v) => ({ id: "seed-" + v.importedKey.replace(/[^a-zA-Z0-9_-]/g, "-"), value: v, virtualSeed: true }));
+  const promotionStudents = [...students || [], ...virtualSeedStudents];
+  const pool = promotionStudents.filter((st) => {
     const v = st.value || {};
     const already = alreadyEntry(st);
     if (v.sample)
@@ -8251,7 +8257,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     });
     groups.forEach((list, key) => {
       const [tc, ts] = key.split("|");
-      const existing = (students || []).filter((st) => recordYear(st.value) === toYear && st.value.className === tc && st.value.section === ts && !st.value.sample && !isSeededCohort(st.value || {}) && !actionable.some((r) => r.st.id === st.id));
+      const existing = promotionStudents.filter((st) => recordYear(st.value) === toYear && st.value.className === tc && st.value.section === ts && !st.value.sample && !isSeededCohort(st.value || {}) && !actionable.some((r) => r.st.id === st.id));
       const offset = existing.reduce((m, st) => Math.max(m, Number(toEn(String(st.value.roll))) || 0), 0);
       [...list].sort((a, b) => (a.merit || 9999) - (b.merit || 9999) || (Number(toEn(String(a.oldRoll))) || 0) - (Number(toEn(String(b.oldRoll))) || 0)).forEach((r, i) => {
         proposedRoll[r.st.id] = offset + i + 1;
@@ -8274,7 +8280,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
         if (!seen.has(key))
           seen.set(key, []);
         seen.get(key).push(r);
-        const clash = (students || []).find((st) => st.id !== r.st.id && recordYear(st.value) === toYear && st.value.className === t.toClass && st.value.section === t.toSection && !st.value.sample && !isSeededCohort(st.value || {}) && (Number(toEn(String(st.value.roll))) || 0) === rollNum && !actionable.some((x) => x.st.id === st.id));
+        const clash = promotionStudents.find((st) => st.id !== r.st.id && recordYear(st.value) === toYear && st.value.className === t.toClass && st.value.section === t.toSection && !st.value.sample && !isSeededCohort(st.value || {}) && (Number(toEn(String(st.value.roll))) || 0) === rollNum && !actionable.some((x) => x.st.id === st.id));
         if (clash)
           errors.push(`${t.toClass} শ্রেণি, শাখা ${t.toSection}-এ রোল ${bn(rollNum)} ইতিমধ্যে ${clash.value.name}-এর আছে — ${r.st.value.name}-এর রোল বদলান।`);
       }
@@ -8389,7 +8395,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
           prevStatus: v.status || "সক্রিয়",
           date: new Date().toISOString()
         };
-        await saveRec("students", r.st.id, {
+        await saveRec("students", r.st.virtualSeed ? null : r.st.id, {
           ...v,
           session: dec === DEC_FAREWELL ? v.session || sourceYear : toYear,
           year: dec === DEC_FAREWELL ? v.year || sourceYear : toYear,
@@ -8595,7 +8601,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
   }, "বার্ষিক ফল পাওয়া যায়নি"), /* @__PURE__ */ React.createElement("span", {
     className: "subject-chip",
     style: { background: "#7c2d12" }
-  }, "আসল তালিকা সংস্করণ")), !annualName && examNames.length > 0 && /* @__PURE__ */ React.createElement("p", {
+  }, "আসল তালিকা সংস্করণ ২")), !annualName && examNames.length > 0 && /* @__PURE__ */ React.createElement("p", {
     className: "rounded-xl px-3 py-2 mt-3 font-semibold flex gap-2",
     style: { background: "#fffbeb", color: "#92400e", border: "1px solid #fcd34d" }
   }, /* @__PURE__ */ React.createElement(AlertTriangle, {
