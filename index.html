@@ -8152,8 +8152,11 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
   const pool = (students || []).filter((st) => {
     const v = st.value || {};
     const already = alreadyEntry(st);
+    if (v.sample)
+      return false;
     const inCohort = recordYear(v) === sourceYear && v.className === cls && v.section === section;
-    if (!inCohort && !already)
+    const seededCohort = recordYear(v) === toYear && v.previousClass === cls && (v.previousSection || v.section) === section && !!v.annual2026;
+    if (!inCohort && !seededCohort && !already)
       return false;
     if (senior && divisionFilter !== "সব") {
       const div = already ? already.fromDivision || "" : v.division || v.group || sectionDivision(classes, cls, section);
@@ -8165,19 +8168,24 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
   const subjects = examRecord ? resultSubjectsOf(examRecord) : [];
   const rowsRaw = pool.map((st) => {
     const already = alreadyEntry(st);
-    const calc = examRecord ? calcMarks(subjects, examRecord.value.marks?.[st.id] || {}, st, cls, examDivision) : null;
+    const seeded = !already && recordYear(st.value) === toYear && st.value.previousClass === cls && (st.value.previousSection || st.value.section) === section && !!st.value.annual2026;
+    const annual = seeded ? st.value.annual2026 : null;
+    const calc = !seeded && examRecord ? calcMarks(subjects, examRecord.value.marks?.[st.id] || {}, st, cls, examDivision) : null;
     const failedRows = (calc?.rows || []).filter((r) => !r.optional && r.failed);
-    const hasResult = !!calc && calc.complete;
+    const hasResult = seeded ? !!annual?.grade : !!calc && calc.complete;
     return {
       st,
       already,
+      seeded,
+      grade: annual?.grade || "",
+      gpa: annual?.gpa ?? null,
       calc,
       hasResult,
-      failedCount: failedRows.length,
-      failedNames: failedRows.map((r) => r.name),
-      total: hasResult ? calc.total : already && already.total != null ? Number(already.total) : null,
-      fullTotal: calc?.fullTotal || 0,
-      oldRoll: already ? already.fromRoll : st.value.roll,
+      failedCount: seeded ? annual?.grade === "F" ? 999 : 0 : failedRows.length,
+      failedNames: seeded ? [] : failedRows.map((r) => r.name),
+      total: seeded ? Number(annual?.total) || null : hasResult ? calc.total : already && already.total != null ? Number(already.total) : null,
+      fullTotal: seeded ? 0 : calc?.fullTotal || 0,
+      oldRoll: already ? already.fromRoll : seeded ? st.value.previousRoll || st.value.roll : st.value.roll,
       merit: 0
     };
   });
@@ -8213,11 +8221,11 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     const toSenior = toClass === "৯ম" || toClass === "১০ম";
     let toSection = section, toDivision = "";
     if (promoted && cls === "৮ম") {
-      toSection = targetSec[r.st.id] || section;
-      toDivision = targetDiv[r.st.id] || sectionDivision(classes, toClass, toSection) || r.st.value.division || r.st.value.group || "";
+      toSection = targetSec[r.st.id] || (r.seeded ? r.st.value.section : section);
+      toDivision = targetDiv[r.st.id] || (r.seeded ? r.st.value.division || r.st.value.group || "" : "") || sectionDivision(classes, toClass, toSection) || r.st.value.division || r.st.value.group || "";
     } else if (promoted && cls === "৯ম") {
-      toSection = targetSec[r.st.id] || section;
-      toDivision = targetDiv[r.st.id] || sectionDivision(classes, toClass, toSection) || r.st.value.division || r.st.value.group || "";
+      toSection = targetSec[r.st.id] || (r.seeded ? r.st.value.section : section);
+      toDivision = targetDiv[r.st.id] || (r.seeded ? r.st.value.division || r.st.value.group || "" : "") || sectionDivision(classes, toClass, toSection) || r.st.value.division || r.st.value.group || "";
     } else if (toSenior) {
       toDivision = r.st.value.division || r.st.value.group || sectionDivision(classes, toClass, toSection);
     }
@@ -8236,7 +8244,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     });
     groups.forEach((list, key) => {
       const [tc, ts] = key.split("|");
-      const existing = (students || []).filter((st) => recordYear(st.value) === toYear && st.value.className === tc && st.value.section === ts && !actionable.some((r) => r.st.id === st.id));
+      const existing = (students || []).filter((st) => recordYear(st.value) === toYear && st.value.className === tc && st.value.section === ts && !st.value.sample && !(st.value.previousClass === cls && (st.value.previousSection || st.value.section) === section && st.value.annual2026) && !actionable.some((r) => r.st.id === st.id));
       const offset = existing.reduce((m, st) => Math.max(m, Number(toEn(String(st.value.roll))) || 0), 0);
       [...list].sort((a, b) => (a.merit || 9999) - (b.merit || 9999) || (Number(toEn(String(a.oldRoll))) || 0) - (Number(toEn(String(b.oldRoll))) || 0)).forEach((r, i) => {
         proposedRoll[r.st.id] = offset + i + 1;
@@ -8259,7 +8267,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
         if (!seen.has(key))
           seen.set(key, []);
         seen.get(key).push(r);
-        const clash = (students || []).find((st) => st.id !== r.st.id && recordYear(st.value) === toYear && st.value.className === t.toClass && st.value.section === t.toSection && (Number(toEn(String(st.value.roll))) || 0) === rollNum && !actionable.some((x) => x.st.id === st.id));
+        const clash = (students || []).find((st) => st.id !== r.st.id && recordYear(st.value) === toYear && st.value.className === t.toClass && st.value.section === t.toSection && !st.value.sample && !(st.value.previousClass === cls && (st.value.previousSection || st.value.section) === section && st.value.annual2026) && (Number(toEn(String(st.value.roll))) || 0) === rollNum && !actionable.some((x) => x.st.id === st.id));
         if (clash)
           errors.push(`${t.toClass} শ্রেণি, শাখা ${t.toSection}-এ রোল ${bn(rollNum)} ইতিমধ্যে ${clash.value.name}-এর আছে — ${r.st.value.name}-এর রোল বদলান।`);
       }
@@ -8377,6 +8385,8 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
         await saveRec("students", r.st.id, {
           ...v,
           session: dec === DEC_FAREWELL ? v.session || sourceYear : toYear,
+          year: dec === DEC_FAREWELL ? v.year || sourceYear : toYear,
+          academicYear: dec === DEC_FAREWELL ? v.academicYear || sourceYear : toYear,
           className: t.toClass,
           section: t.toSection,
           division: t.toDivision,
@@ -8620,7 +8630,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
   }, "৩) অপশন বাছুন"), React.createElement("p", {
     className: "text-sm mt-1",
     style: { color: "var(--muted)" }
-  }, "অপশনে চাপ দিলেই হিসাব বসে যাবে। প্রতিটা অপশনের পাশে লেখা আছে ওই অপশনে কতজন প্রমোশন পাবে। তালিকা দেখে নিচের “প্রমোশন নিশ্চিত করুন” বাটনে চাপুন।"), React.createElement("div", {
+  }, "অপশনে চাপ দিলেই হিসাব বসে যাবে। প্রতিটা অপশনের পাশে লেখা আছে ওই অপশনে কতজন প্রমোশন পাবে। তালিকা দেখে নিচের “প্রমোশন নিশ্চিত করুন” বাটনে চাপুন।", displayRows.some((r) => r.seeded) ? " বার্ষিক ফলে বিষয়ভিত্তিক ফেলের সংখ্যা নেই, শুধু পাশ/F গ্রেড আছে। তাই ১–৯ বিষয়ে ফেলসহ অপশনে শুধু পাশরাই প্রমোশন পাবে; F গ্রেডসহ সবাইকে তুলতে “সবাইকে প্রমোশন” বাছুন।" : ""), React.createElement("div", {
     className: "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 mt-3"
   }, bulkOptions.map((opt) => React.createElement("label", {
     key: opt.id,
@@ -8725,9 +8735,9 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     }, "সব বিষয়ে পাস") : /* @__PURE__ */ React.createElement("span", {
       className: "subject-chip",
       style: { background: "#b3261e" }
-    }, bn(r.failedCount), " বিষয়ে অকৃতকার্য")), /* @__PURE__ */ React.createElement("div", {
+    }, r.seeded ? "F গ্রেড" : bn(r.failedCount) + " বিষয়ে অকৃতকার্য")), /* @__PURE__ */ React.createElement("div", {
       className: "grid grid-cols-2 sm:grid-cols-4 gap-2 mt-2 text-sm"
-    }, /* @__PURE__ */ React.createElement("p", null, "বর্তমান", /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("b", null, cls, " · শাখা ", section, " · রোল ", bn(r.oldRoll))), /* @__PURE__ */ React.createElement("p", null, "মোট নম্বর", /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("b", null, r.total == null ? "—" : bn(r.total) + (r.fullTotal ? ` / ${bn(r.fullTotal)}` : ""))), /* @__PURE__ */ React.createElement("p", null, "অকৃতকার্য বিষয়", /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("b", null, r.hasResult ? bn(r.failedCount) + "টি" : "—")), /* @__PURE__ */ React.createElement("p", null, "মেধাক্রম", /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("b", null, r.merit ? bn(r.merit) : "—"))), r.failedNames.length > 0 && /* @__PURE__ */ React.createElement("p", {
+    }, /* @__PURE__ */ React.createElement("p", null, "বর্তমান", /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("b", null, cls, " · শাখা ", section, " · রোল ", bn(r.oldRoll))), /* @__PURE__ */ React.createElement("p", null, "মোট নম্বর", /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("b", null, r.total == null ? "—" : bn(r.total) + (r.fullTotal ? ` / ${bn(r.fullTotal)}` : ""))), /* @__PURE__ */ React.createElement("p", null, "অকৃতকার্য বিষয়", /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("b", null, r.hasResult ? r.seeded && r.failedCount > 0 ? "F গ্রেড" : bn(r.failedCount) + "টি" : "—")), /* @__PURE__ */ React.createElement("p", null, "মেধাক্রম", /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("b", null, r.merit ? bn(r.merit) : "—"))), r.failedNames.length > 0 && /* @__PURE__ */ React.createElement("p", {
       className: "text-sm font-semibold mt-1",
       style: { color: "#b3261e" }
     }, "অকৃতকার্য: ", r.failedNames.join(", ")), r.already ? /* @__PURE__ */ React.createElement("p", {
