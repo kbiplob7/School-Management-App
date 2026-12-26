@@ -8081,7 +8081,7 @@ function Info({ label, value }) {
 const NEXT_CLASS = { "৬ষ্ঠ": "৭ম", "৭ম": "৮ম", "৮ম": "৯ম", "৯ম": "১০ম" };
 const DEC_PASS = "উত্তীর্ণ", DEC_COND = "শর্তসাপেক্ষ উত্তীর্ণ", DEC_REPEAT = "একই শ্রেণিতে পুনরাবৃত্তি", DEC_FAREWELL = "এসএসসি পরীক্ষার্থী/বিদায়ী", DEC_SKIP = "এবার বাদ রাখুন";
 function PromotionModule({ students, results, classes, settings, knownYears, saveRec, saveSettings, flash, setErr, busy, setBusy }) {
-  const [sourceYear, setSourceYear] = useState(() => { const y = extractYear(settings.academicYear) || "2026"; const hasAnnual = (results || []).some((r) => recordYear(r.value || {}) === y && String(r.value?.exam || "").includes("বার্ষিক") && !String(r.value?.exam || "").includes("অর্ধ")); return hasAnnual ? y : String((parseInt(y, 10) || 2027) - 1); });
+  const [sourceYear, setSourceYear] = useState(() => { const y = extractYear(settings.academicYear) || "2026"; if (y === "2027" && (students || []).some((st) => st.value?.annual2026 && st.value?.previousClass)) return "2026"; const hasAnnual = (results || []).some((r) => recordYear(r.value || {}) === y && String(r.value?.exam || "").includes("বার্ষিক") && !String(r.value?.exam || "").includes("অর্ধ")); return hasAnnual ? y : String((parseInt(y, 10) || 2027) - 1); });
   const [cls, setCls] = useState(classes[0]?.name || "৬ষ্ঠ");
   const [section, setSection] = useState(classes[0]?.sections[0]?.name || "ক");
   const [divisionFilter, setDivisionFilter] = useState("সব");
