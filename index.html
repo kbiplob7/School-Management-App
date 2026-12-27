@@ -1893,6 +1893,15 @@ thead .teacher-routine-teacher{background:linear-gradient(135deg,#14532d,#0f766e
   }
   function grantAccess() {
     granted = true;
+    try {
+      if (session && currentUser) {
+        session.approvedAt = Date.now();
+        session.role = currentUser.role || 'user';
+        session.access = Array.isArray(currentUser.access) ? currentUser.access : null;
+        session.name = currentUser.name || '';
+        saveSession();
+      }
+    } catch (e) {}
     try { window.__naporaAccess = { role: currentUser ? currentUser.role : 'user', access: currentUser && Array.isArray(currentUser.access) ? currentUser.access : null, email: currentUser ? currentUser.email : '' }; window.dispatchEvent(new Event('napora-access')); } catch (e) {}
     document.documentElement.classList.remove('napora-locked'); hideLogin(); showLogout(); showAdminButton(); syncTeachers();
     const waiters = loginWaiters; loginWaiters = [];
@@ -2132,6 +2141,7 @@ thead .teacher-routine-teacher{background:linear-gradient(135deg,#14532d,#0f766e
   function showLoginError(msg) {
     if (typeof document === 'undefined' || !document.body) return;
     showLogin();
+    try { const av=document.getElementById('napora-auth-view'); if(av) av.style.display='block'; } catch(e) {}
     const box = document.getElementById('napora-login');
     if (box && box._showErr) box._showErr(msg);
   }
@@ -3072,8 +3082,34 @@ thead .teacher-routine-teacher{background:linear-gradient(135deg,#14532d,#0f766e
     lockStyle.id = 'napora-lock-css';
     lockStyle.textContent = 'html.napora-locked #root{visibility:hidden !important}html.napora-locked body{overflow:hidden !important}';
     (document.head || document.documentElement).appendChild(lockStyle);
-    if (document.body) showLogin();
-    else document.addEventListener('DOMContentLoaded', showLogin, { once: true });
+    const cachedOk = !!(session && session.refreshToken && session.approvedAt && (Date.now() - Number(session.approvedAt) < 30*24*60*60*1000));
+    const startGate = () => {
+      if (cachedOk) {
+        // আগের অনুমোদিত লগইন আছে: রিফ্রেশে সরাসরি ঢুকুন, পেছনে যাচাই চলবে
+        currentUser = { uid: session.uid, email: session.email, name: session.name || '', emailVerified: true, role: session.role || 'user', status: 'approved', access: Array.isArray(session.access) ? session.access : null };
+        grantAccess();
+        refreshToken().then(() => checkAccess()).catch(e => {
+          if (e && e.message === 'session-expired') {
+            granted = false;
+            try { document.documentElement.classList.add('napora-locked'); } catch(x) {}
+            showLoginError('লগইনের মেয়াদ শেষ হয়েছে। আবার লগইন করুন।');
+          }
+        });
+      } else if (session && session.refreshToken) {
+        showLogin();
+        try { const av=document.getElementById('napora-auth-view'); if(av) av.style.display='none'; } catch(e) {}
+        ensureAuth();
+        setTimeout(() => {
+          if (!granted) {
+            try { const av=document.getElementById('napora-auth-view'); if(av) av.style.display='block'; } catch(e) {}
+          }
+        }, 20000);
+      } else {
+        showLogin();
+      }
+    };
+    if (document.body) startGate();
+    else document.addEventListener('DOMContentLoaded', startGate, { once: true });
   } catch (e) {}
 })();
 
@@ -7922,6 +7958,7 @@ function App() {
     settings: effectiveSettings,
     knownYears,
     saveRec,
+    deleteRec,
     saveSettings,
     flash,
     setErr,
@@ -8090,7 +8127,7 @@ function Info({ label, value }) {
 }
 const NEXT_CLASS = { "৬ষ্ঠ": "৭ম", "৭ম": "৮ম", "৮ম": "৯ম", "৯ম": "১০ম" };
 const DEC_PASS = "উত্তীর্ণ", DEC_COND = "শর্তসাপেক্ষ উত্তীর্ণ", DEC_REPEAT = "একই শ্রেণিতে পুনরাবৃত্তি", DEC_FAREWELL = "এসএসসি পরীক্ষার্থী/বিদায়ী", DEC_SKIP = "এবার বাদ রাখুন";
-function PromotionModule({ students, results, classes, settings, knownYears, saveRec, saveSettings, flash, setErr, busy, setBusy }) {
+function PromotionModule({ students, results, classes, settings, knownYears, saveRec, deleteRec, saveSettings, flash, setErr, busy, setBusy }) {
   const [sourceYear, setSourceYear] = useState(() => { const y = extractYear(settings.academicYear) || "2026"; if (y === "2027" && (students || []).some((st) => st.value?.annual2026 && st.value?.previousClass)) return "2026"; const hasAnnual = (results || []).some((r) => recordYear(r.value || {}) === y && String(r.value?.exam || "").includes("বার্ষিক") && !String(r.value?.exam || "").includes("অর্ধ")); return hasAnnual ? y : String((parseInt(y, 10) || 2027) - 1); });
   const [cls, setCls] = useState(classes[0]?.name || "৬ষ্ঠ");
   const [section, setSection] = useState(classes[0]?.sections[0]?.name || "ক");
@@ -8107,6 +8144,8 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
   const [progress, setProgress] = useState("");
   const [bulkChoice, setBulkChoice] = useState("0");
   const [bulkDrawerOpen, setBulkDrawerOpen] = useState(false);
+  const [failPaste, setFailPaste] = useState("");
+  const [repairBusy, setRepairBusy] = useState(false);
   useScrollLock(!!confirmMode);
   const toYear = String((parseInt(sourceYear, 10) || 2026) + 1);
   const senior = cls === "৯ম" || cls === "১০ম";
@@ -8206,6 +8245,23 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     const calc = !seeded && examRecord ? calcMarks(subjects, examRecord.value.marks?.[st.id] || {}, st, cls, examDivision) : null;
     const failedRows = (calc?.rows || []).filter((r) => !r.optional && r.failed);
     const hasResult = seeded ? !!annual?.grade : !!calc && calc.complete;
+    // বিষয়ভিত্তিক নম্বর থাকলে সেখান থেকে ফেলের সংখ্যা; না থাকলে হাতে বসানো সংখ্যা; তাও না থাকলে F-এর ক্ষেত্রে অজানা (null)
+    let marksFailed = null, marksFailedNames = [];
+    if (seeded && examRecord) {
+      const origSt = (students || []).find((x) => recordYear(x.value) === sourceYear && x.value.className === cls && x.value.section === section && String(toEn(String(x.value.roll || ""))) === String(toEn(String(st.value.previousRoll || ""))) && String(x.value.name || "").trim() === String(st.value.name || "").trim());
+      const mk = examRecord.value.marks?.[st.id] || (origSt ? examRecord.value.marks?.[origSt.id] : null);
+      if (mk && Object.keys(mk).length) {
+        const mc = calcMarks(subjects, mk, origSt || st, cls, examDivision);
+        if (mc && mc.complete) {
+          const fr = (mc.rows || []).filter((r) => !r.optional && r.failed);
+          marksFailed = fr.length;
+          marksFailedNames = fr.map((r) => r.name);
+        }
+      }
+    }
+    const manualFailedRaw = annual?.failedCount ?? st.value.failedCount2026 ?? st.value.annual2026FailedCount;
+    const manualFailed = manualFailedRaw === null || manualFailedRaw === undefined || manualFailedRaw === "" ? null : Number(toEn(String(manualFailedRaw)));
+    const seededFailed = marksFailed !== null ? marksFailed : manualFailed !== null && !Number.isNaN(manualFailed) ? manualFailed : annual?.grade === "F" ? null : 0;
     return {
       st,
       already,
@@ -8214,8 +8270,8 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
       gpa: annual?.gpa ?? null,
       calc,
       hasResult,
-      failedCount: seeded ? annual?.grade === "F" ? 999 : 0 : failedRows.length,
-      failedNames: seeded ? [] : failedRows.map((r) => r.name),
+      failedCount: seeded ? seededFailed : failedRows.length,
+      failedNames: seeded ? marksFailedNames : failedRows.map((r) => r.name),
       total: seeded ? Number(annual?.total) || null : hasResult ? calc.total : already && already.total != null ? Number(already.total) : null,
       fullTotal: seeded ? 0 : calc?.fullTotal || 0,
       oldRoll: already ? already.fromRoll : seeded ? st.value.previousRoll || st.value.roll : st.value.roll,
@@ -8335,8 +8391,9 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
   ];
   const bulkRows = displayRows.filter((r) => !r.already);
   const bulkOpt = bulkOptions.find((o) => o.id === bulkChoice) || bulkOptions[0];
-  const bulkExactCount = (opt) => opt.id === "all" ? bulkRows.length : bulkRows.filter((r) => r.hasResult && r.failedCount <= opt.max).length;
-  const bulkPromoteCount = bulkRows.filter((r) => bulkChoice === "all" ? true : r.hasResult && r.failedCount <= bulkOpt.max).length;
+  const bulkExactCount = (opt) => opt.id === "all" ? bulkRows.length : bulkRows.filter((r) => r.hasResult && r.failedCount !== null && r.failedCount <= opt.max).length;
+  const bulkPromoteCount = bulkRows.filter((r) => bulkChoice === "all" ? true : r.hasResult && r.failedCount !== null && r.failedCount <= bulkOpt.max).length;
+  const bulkUnknownFailCount = bulkRows.filter((r) => r.hasResult && r.failedCount === null).length;
   const bulkRepeatCount = bulkRows.length - bulkPromoteCount;
   const bulkNoResultCount = bulkRows.filter((r) => !r.hasResult).length;
   const applyBulkChoice = (choiceId) => {
@@ -8348,7 +8405,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
       let dec;
       if (!r.hasResult)
         dec = choice === "all" ? cls === "১০ম" ? DEC_FAREWELL : DEC_COND : DEC_SKIP;
-      else if (r.failedCount <= opt.max)
+      else if (r.failedCount !== null && r.failedCount <= opt.max)
         dec = cls === "১০ম" ? DEC_FAREWELL : r.failedCount === 0 ? DEC_PASS : DEC_COND;
       else
         dec = DEC_REPEAT;
@@ -8363,6 +8420,91 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     setDecisions(next);
     setRollOverride({});
     flash(`হিসাব বসানো হয়েছে: প্রমোশন পাবে ${bn(promoted)} জন, পাবে না ${bn(repeat + skipped)} জন। তালিকা দেখে “প্রমোশন নিশ্চিত করুন” চাপুন।`);
+  };
+
+  const saveFailCount = async (r, n) => {
+    const v = r.st.value || {};
+    await saveRec("students", r.st.virtualSeed ? null : r.st.id, {
+      ...v,
+      failedCount2026: n,
+      annual2026: { ...(v.annual2026 || {}), failedCount: n }
+    });
+  };
+  const applyFailPaste = async () => {
+    const lines = String(failPaste || "").split(/\n+/).map((x) => x.trim()).filter(Boolean);
+    if (!lines.length) { setErr("আগে ঘরে প্রতি লাইনে রোল ও ফেলের সংখ্যা লিখুন। যেমন: ১২ ২"); return; }
+    const byRoll = new Map(displayRows.map((r) => [String(toEn(String(r.oldRoll || ""))), r]));
+    let done = 0; const missed = [];
+    setBusy(true);
+    try {
+      for (const line of lines) {
+        const nums = toEn(line).match(/\d+/g) || [];
+        if (nums.length < 2) { missed.push(line); continue; }
+        const roll = nums[0], cnt = Number(nums[nums.length - 1]);
+        const r = byRoll.get(roll);
+        if (!r || Number.isNaN(cnt)) { missed.push(line); continue; }
+        setProgress(`ফেলের সংখ্যা সেভ হচ্ছে: ${r.st.value.name} (রোল ${bn(roll)})`);
+        await saveFailCount(r, cnt);
+        done++;
+      }
+    } catch (e) {
+      setErr(`মাঝপথে থেমেছে: ${bn(done)} জনের সেভ হয়েছে। ${e.message || ""}`);
+      setBusy(false); setProgress(""); return;
+    }
+    setBusy(false); setProgress("");
+    if (done) flash(`${bn(done)} জনের ফেলের সংখ্যা সেভ হয়েছে। এখন ১–৯ বিষয়ে ফেলসহ অপশনগুলোর সংখ্যা আলাদা দেখাবে।`);
+    if (missed.length) setErr(`এই লাইনগুলো মেলেনি (রোল দেখুন): ${missed.slice(0, 5).join(" · ")}`);
+    if (done && !missed.length) setFailPaste("");
+  };
+  const sourceKeyOf = (name, c, sec, roll) => [String(name || "").trim(), c || "", sec || "", String(toEn(String(roll || "")))].join("|");
+  const existingSourceKeys = new Set((students || []).filter((st) => recordYear(st.value) === sourceYear).map((st) => sourceKeyOf(st.value.name, st.value.className, st.value.section, st.value.roll)));
+  const existingSourceImported = new Set((students || []).filter((st) => recordYear(st.value) === sourceYear).map((st) => st.value.sourceImportedKey || st.value.importedKey).filter(Boolean));
+  const missingSource = (() => {
+    const out = []; const seen = new Set();
+    const consider = (v) => {
+      const hist = Array.isArray(v.promotionHistory) ? v.promotionHistory.find((h) => String(h.fromYear) === sourceYear) : null;
+      const fromClass = v.previousClass || v.annual2026?.previousClass || hist?.fromClass || "";
+      const fromSection = v.previousSection || v.annual2026?.section || hist?.fromSection || "";
+      const fromRoll = v.previousRoll || hist?.fromRoll || "";
+      if (!fromClass || !fromSection || !fromRoll || !v.name) return;
+      if (!(v.annual2026 || v.importedFrom === "annual2026" || hist)) return;
+      const key = sourceKeyOf(v.name, fromClass, fromSection, fromRoll);
+      if (seen.has(key) || existingSourceKeys.has(key)) return;
+      if (v.importedKey && existingSourceImported.has(v.importedKey)) return;
+      seen.add(key);
+      out.push({ v, fromClass, fromSection, fromRoll, hist });
+    };
+    (students || []).forEach((st) => { if (recordYear(st.value) !== sourceYear) consider(st.value || {}); });
+    virtualSeedStudents.forEach((st) => consider(st.value || {}));
+    return out;
+  })();
+  const repairSourceYear = async () => {
+    if (!missingSource.length || repairBusy) return;
+    setRepairBusy(true); setBusy(true);
+    let done = 0;
+    try {
+      for (const m of missingSource) {
+        const v = m.v;
+        setProgress(`${bn(sourceYear)} সালের তালিকা ফিরিয়ে আনা হচ্ছে: ${bn(done + 1)}/${bn(missingSource.length)} — ${v.name}`);
+        await saveRec("students", null, {
+          ...v,
+          session: sourceYear, year: sourceYear, academicYear: sourceYear,
+          className: m.fromClass, section: m.fromSection, roll: String(m.fromRoll),
+          division: v.annual2026?.division || m.hist?.fromDivision || v.division || v.group || "",
+          group: v.annual2026?.division || m.hist?.fromDivision || v.division || v.group || "",
+          status: "সক্রিয়",
+          importedKey: v.importedKey ? v.importedKey + "-src" + sourceYear : undefined,
+          sourceImportedKey: v.importedKey || undefined,
+          sourceYearCopy: true,
+          promotionHistory: []
+        });
+        done++;
+      }
+      flash(`${bn(done)} জনকে ${bn(sourceYear)} সালের তালিকায় ফিরিয়ে আনা হয়েছে। এখন ${bn(sourceYear)} সাল বাছলে আগের সংখ্যা দেখাবে, ${bn(toYear)}-এর তালিকাও থাকবে।`);
+    } catch (e) {
+      setErr(`মাঝপথে থেমেছে: ${bn(done)} জন ফিরেছে। ${e.message || ""} আবার চাপ দিলে বাকিরা আসবে, যারা এসেছে তারা দ্বিতীয়বার আসবে না।`);
+    }
+    setRepairBusy(false); setBusy(false); setProgress("");
   };
   const batches = new Map;
   (students || []).forEach((st) => historyOf(st).forEach((h) => {
@@ -8415,7 +8557,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
           prevStatus: v.status || "সক্রিয়",
           date: new Date().toISOString()
         };
-        await saveRec("students", r.st.virtualSeed ? null : r.st.id, {
+        const targetValue = {
           ...v,
           session: dec === DEC_FAREWELL ? v.session || sourceYear : toYear,
           year: dec === DEC_FAREWELL ? v.year || sourceYear : toYear,
@@ -8427,7 +8569,35 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
           roll: dec === DEC_FAREWELL ? v.roll : String(parseInt(toEn(rollOf(r)), 10)),
           status: dec === DEC_FAREWELL ? DEC_FAREWELL : v.status === DEC_FAREWELL ? "সক্রিয়" : v.status || "সক্রিয়",
           promotionHistory: [...historyOf(r.st), entry]
-        });
+        };
+        if (dec !== DEC_FAREWELL && !r.seeded && !r.st.virtualSeed && recordYear(v) === sourceYear) {
+          // উৎস সালের রেকর্ড আগের জায়গায় থাকবে; নতুন সালের জন্য আলাদা কপি তৈরি হবে
+          entry.copyCreated = true;
+          targetValue.promotedFromId = r.st.id;
+          await saveRec("students", null, targetValue);
+          await saveRec("students", r.st.id, { ...v, promotionHistory: [...historyOf(r.st), entry] });
+        } else {
+          await saveRec("students", r.st.virtualSeed ? null : r.st.id, targetValue);
+          if (dec !== DEC_FAREWELL) {
+            // ২০২৭-এর কপি থেকে প্রমোশন হলেও ২০২৬-এর তালিকায় নাম থাকবে
+            const key = sourceKeyOf(v.name, cls, section, r.oldRoll);
+            if (!existingSourceKeys.has(key) && !(v.importedKey && existingSourceImported.has(v.importedKey))) {
+              await saveRec("students", null, {
+                ...v,
+                session: sourceYear, year: sourceYear, academicYear: sourceYear,
+                className: cls, section, roll: String(r.oldRoll),
+                division: v.annual2026?.division || entry.fromDivision || "",
+                group: v.annual2026?.division || entry.fromDivision || "",
+                status: "সক্রিয়",
+                importedKey: v.importedKey ? v.importedKey + "-src" + sourceYear : undefined,
+                sourceImportedKey: v.importedKey || undefined,
+                sourceYearCopy: true,
+                promotionHistory: []
+              });
+              existingSourceKeys.add(key);
+            }
+          }
+        }
         saved++;
       }
     } catch (e) {
@@ -8467,6 +8637,16 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     try {
       for (const { st, entry } of targets) {
         setProgress(`প্রমোশন ফিরিয়ে আনা হচ্ছে: ${bn(saved + 1)}/${bn(targets.length)} — ${st.value.name}`);
+        if (entry.copyCreated && st.value.promotedFromId && deleteRec) {
+          await deleteRec("students", st.id);
+          saved++;
+          continue;
+        }
+        if (entry.copyCreated && recordYear(st.value) === String(entry.fromYear)) {
+          await saveRec("students", st.id, { ...st.value, promotionHistory: historyOf(st).filter((h) => h.batchId !== latestBatch.batchId) });
+          saved++;
+          continue;
+        }
         await saveRec("students", st.id, {
           ...st.value,
           session: entry.fromYear,
@@ -8621,7 +8801,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
   }, "বার্ষিক ফল পাওয়া যায়নি"), /* @__PURE__ */ React.createElement("span", {
     className: "subject-chip",
     style: { background: "#7c2d12" }
-  }, "আসল তালিকা সংস্করণ ৩")), !annualName && examNames.length > 0 && /* @__PURE__ */ React.createElement("p", {
+  }, "আসল তালিকা সংস্করণ ৪")), !annualName && examNames.length > 0 && /* @__PURE__ */ React.createElement("p", {
     className: "rounded-xl px-3 py-2 mt-3 font-semibold flex gap-2",
     style: { background: "#fffbeb", color: "#92400e", border: "1px solid #fcd34d" }
   }, /* @__PURE__ */ React.createElement(AlertTriangle, {
@@ -8636,7 +8816,13 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
   }), /* @__PURE__ */ React.createElement("span", null, "শিক্ষাবর্ষ ", bn(sourceYear), "-এ ", cls, " শ্রেণি, শাখা ", section, "-এর বার্ষিক পরীক্ষার ফলাফল পাওয়া যায়নি। শুধু “সবাইকে প্রমোশন” অপশন চলবে।")), progress && /* @__PURE__ */ React.createElement("p", {
     className: "font-bold mt-3",
     role: "status"
-  }, progress)), latestBatch && /* @__PURE__ */ React.createElement("section", {
+  }, progress)), missingSource.length > 0 && React.createElement("section", {
+    className: "card p-4"
+  }, React.createElement("p", { className: "font-bold" }, bn(sourceYear), " সালের তালিকা থেকে ", bn(missingSource.length), " জন হারিয়ে আছে"), React.createElement("p", {
+    className: "text-sm mt-1", style: { color: "var(--muted)" }
+  }, "প্রমোশনের পর এরা শুধু ", bn(toYear), " সালে আছে, ", bn(sourceYear), " সালে নেই। বাটনে চাপ দিলে ", bn(sourceYear), "-এর আগের শ্রেণি-শাখা-রোলে তাদের নাম ফিরিয়ে আনা হবে। ", bn(toYear), "-এর তালিকা মুছবে না।"), React.createElement("button", {
+    className: "btn btn-primary mt-3", disabled: busy || repairBusy, onClick: repairSourceYear
+  }, repairBusy ? "ফিরিয়ে আনা হচ্ছে…" : bn(sourceYear) + " সালের তালিকা ফিরিয়ে আনুন")), latestBatch && /* @__PURE__ */ React.createElement("section", {
     className: "card p-4 flex flex-wrap items-center gap-3"
   }, /* @__PURE__ */ React.createElement("p", {
     className: "flex-1 min-w-[240px]"
@@ -8666,7 +8852,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
   }, "৩) অপশন বাছুন"), React.createElement("p", {
     className: "text-sm mt-1",
     style: { color: "var(--muted)" }
-  }, "নিচের ড্রয়ারে চাপ দিলে অপশনগুলো খুলবে। অপশন বাছলেই হিসাব বসে যাবে। তালিকা দেখে নিচের “প্রমোশন নিশ্চিত করুন” বাটনে চাপুন।", displayRows.some((r) => r.seeded) ? " বার্ষিক ফলে বিষয়ভিত্তিক ফেলের সংখ্যা নেই, শুধু পাশ/F গ্রেড আছে। তাই ১–৯ বিষয়ে ফেলসহ অপশনে শুধু পাশরাই প্রমোশন পাবে; F গ্রেডসহ সবাইকে তুলতে “সবাইকে প্রমোশন” বাছুন।" : ""), React.createElement("button", {
+  }, "নিচের ড্রয়ারে চাপ দিলে অপশনগুলো খুলবে। অপশন বাছলেই হিসাব বসে যাবে। তালিকা দেখে নিচের “প্রমোশন নিশ্চিত করুন” বাটনে চাপুন।", bulkUnknownFailCount > 0 ? ` ${bn(bulkUnknownFailCount)} জনের F গ্রেড আছে কিন্তু কয় বিষয়ে ফেল তা জানা নেই (বিষয়ভিত্তিক নম্বর তালিকায় নেই)। তাই ১–৯ বিষয়ে ফেলসহ অপশনে তাদের সংখ্যা যোগ হচ্ছে না। নিচের ঘরে রোল ও ফেলের সংখ্যা বসিয়ে দিলে অপশনগুলোর সংখ্যা আলাদা হবে।` : ""), React.createElement("button", {
     type: "button",
     className: "w-full flex items-center gap-3 rounded-xl px-4 py-3 mt-3 font-bold text-left",
     style: { border: "1.5px solid var(--primary)", background: "var(--surface2)", color: "var(--ink)" },
@@ -8691,11 +8877,21 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     className: "flex flex-wrap items-center gap-3 mt-3"
   }, React.createElement("p", {
     className: "font-bold flex-1 min-w-[220px]"
-  }, "মোট ", bn(bulkRows.length), " জন · প্রমোশন পাবে ", bn(bulkPromoteCount), " জন · পাবে না ", bn(bulkRepeatCount), " জন"), React.createElement("button", {
+  }, "মোট ", bn(bulkRows.length), " জন · প্রমোশন পাবে ", bn(bulkPromoteCount), " জন · পাবে না ", bn(bulkRepeatCount), " জন", bulkUnknownFailCount > 0 ? ` · ফেলের সংখ্যা জানা নেই ${bn(bulkUnknownFailCount)} জনের` : ""), React.createElement("button", {
     className: "btn btn-primary",
     disabled: busy || !bulkRows.length || errors.length > 0,
     onClick: () => { applyBulkChoice(bulkChoice); setConfirmMode("promote"); }
-  }, "প্রমোশন নিশ্চিত করুন"))), false && actionable.some((r) => decisionOf(r) === DEC_PASS || decisionOf(r) === DEC_COND) && /* @__PURE__ */ React.createElement("section", {
+  }, "প্রমোশন নিশ্চিত করুন")), bulkUnknownFailCount > 0 && React.createElement("div", {
+    className: "mt-4 rounded-xl p-3", style: { border: "1px solid var(--line)" }
+  }, React.createElement("p", { className: "font-bold" }, "F গ্রেডদের কয় বিষয়ে ফেল, তা বসান"), React.createElement("p", {
+    className: "text-sm mt-1", style: { color: "var(--muted)" }
+  }, "ট্যাবুলেশন শিট দেখে প্রতি লাইনে আগের রোল ও ফেলের সংখ্যা লিখুন। যেমন:", React.createElement("br", null), "১২ ২", React.createElement("br", null), "১৫ ১", React.createElement("br", null), "সেভ হলে ওপরের ১–৯ বিষয়ে ফেলসহ অপশনগুলোর সংখ্যা আলাদা হবে। বিষয়ভিত্তিক নম্বর ফলাফলে থাকলে এই ঘর লাগবে না, সংখ্যা নিজে নিজেই আসবে।"), React.createElement("textarea", {
+    className: "w-full mt-2", rows: 6, value: failPaste,
+    placeholder: "১২ ২\n১৫ ১\n২১ ৩",
+    onChange: (e) => setFailPaste(e.target.value)
+  }), React.createElement("button", {
+    className: "btn btn-primary mt-2", disabled: busy, onClick: applyFailPaste
+  }, "ফেলের সংখ্যা সেভ করুন"))), false && actionable.some((r) => decisionOf(r) === DEC_PASS || decisionOf(r) === DEC_COND) && /* @__PURE__ */ React.createElement("section", {
     className: "card p-4"
   }, /* @__PURE__ */ React.createElement("p", {
     className: "font-bold mb-2"
@@ -8775,9 +8971,9 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     }, "সব বিষয়ে পাস") : /* @__PURE__ */ React.createElement("span", {
       className: "subject-chip",
       style: { background: "#b3261e" }
-    }, r.seeded ? "F গ্রেড" : bn(r.failedCount) + " বিষয়ে অকৃতকার্য")), /* @__PURE__ */ React.createElement("div", {
+    }, r.failedCount === null ? "F গ্রেড · কয় বিষয়ে ফেল জানা নেই" : bn(r.failedCount) + " বিষয়ে অকৃতকার্য")), /* @__PURE__ */ React.createElement("div", {
       className: "grid grid-cols-2 sm:grid-cols-4 gap-2 mt-2 text-sm"
-    }, /* @__PURE__ */ React.createElement("p", null, "বর্তমান", /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("b", null, cls, " · শাখা ", section, " · রোল ", bn(r.oldRoll))), /* @__PURE__ */ React.createElement("p", null, "মোট নম্বর", /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("b", null, r.total == null ? "—" : bn(r.total) + (r.fullTotal ? ` / ${bn(r.fullTotal)}` : ""))), /* @__PURE__ */ React.createElement("p", null, "অকৃতকার্য বিষয়", /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("b", null, r.hasResult ? r.seeded && r.failedCount > 0 ? "F গ্রেড" : bn(r.failedCount) + "টি" : "—")), /* @__PURE__ */ React.createElement("p", null, "মেধাক্রম", /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("b", null, r.merit ? bn(r.merit) : "—"))), r.failedNames.length > 0 && /* @__PURE__ */ React.createElement("p", {
+    }, /* @__PURE__ */ React.createElement("p", null, "বর্তমান", /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("b", null, cls, " · শাখা ", section, " · রোল ", bn(r.oldRoll))), /* @__PURE__ */ React.createElement("p", null, "মোট নম্বর", /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("b", null, r.total == null ? "—" : bn(r.total) + (r.fullTotal ? ` / ${bn(r.fullTotal)}` : ""))), /* @__PURE__ */ React.createElement("p", null, "অকৃতকার্য বিষয়", /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("b", null, r.hasResult ? r.failedCount === null ? "জানা নেই" : bn(r.failedCount) + "টি" : "—")), /* @__PURE__ */ React.createElement("p", null, "মেধাক্রম", /* @__PURE__ */ React.createElement("br", null), /* @__PURE__ */ React.createElement("b", null, r.merit ? bn(r.merit) : "—"))), r.failedNames.length > 0 && /* @__PURE__ */ React.createElement("p", {
       className: "text-sm font-semibold mt-1",
       style: { color: "#b3261e" }
     }, "অকৃতকার্য: ", r.failedNames.join(", ")), r.already ? /* @__PURE__ */ React.createElement("p", {
@@ -8921,6 +9117,61 @@ function MessagesModule({ students, classes, settings, saveSettings, messages, s
   const [clsFilter, setClsFilter] = useState("সব");
   const [query, setQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState([]);
+  const [bulkQ, setBulkQ] = useState({ className: firstClass, subject: "বাংলা ১ম পত্র", chapter: "", lesson: "", type: "সৃজনশীল", marks: "১০" });
+  const [bulkQText, setBulkQText] = useState("");
+  const [bulkQProgress, setBulkQProgress] = useState("");
+  const parseBulkQuestions = (text) => {
+    const raw = String(text || "").replace(/\r/g, "").trim();
+    if (!raw) return [];
+    let blocks = raw.split(/\n\s*\n+/).map((b) => b.trim()).filter(Boolean);
+    if (blocks.length === 1) {
+      const numbered = raw.split(/\n(?=\s*(?:প্রশ্ন\s*)?[০-৯0-9]+\s*[।.)\-])/).map((b) => b.trim()).filter(Boolean);
+      if (numbered.length > 1) blocks = numbered;
+    }
+    return blocks.map((block) => {
+      const lines = block.split("\n").map((l) => l.trim()).filter(Boolean);
+      const qLines = [], options = [];
+      let answer = "", marks = null;
+      lines.forEach((line) => {
+        const opt = line.match(/^(?:[কখগঘঙচ]|[a-fA-F])\s*[).।]\s*(.+)$/);
+        const ans = line.match(/^উত্তর\s*[:：-]\s*(.+)$/);
+        if (ans) answer = ans[1].trim();
+        else if (opt && bulkQ.type === "বহুনির্বাচনী") options.push(opt[1].trim());
+        else qLines.push(line);
+      });
+      let question = qLines.join("\n").replace(/^\s*(?:প্রশ্ন\s*)?[০-৯0-9]+\s*[।.)\-]\s*/, "").trim();
+      const mEnd = question.match(/[\(\[]\s*([০-৯0-9]+)\s*[\)\]]\s*$/);
+      if (mEnd) { marks = Number(toEn(mEnd[1])); question = question.slice(0, mEnd.index).trim(); }
+      return { question, options, answer, marks };
+    }).filter((x) => x.question);
+  };
+  const bulkQParsed = parseBulkQuestions(bulkQText);
+  const saveBulkQuestions = async () => {
+    if (!String(bulkQ.chapter || "").trim()) { setErr("অধ্যায় লিখুন — অধ্যায় অনুযায়ী প্রশ্ন সাজাতে লাগবে।"); return; }
+    if (!bulkQParsed.length) { setErr("আগে ঘরে প্রশ্নগুলো পেস্ট করুন। প্রতি প্রশ্নের মাঝে এক লাইন ফাঁকা রাখুন।"); return; }
+    const defMarks = Number(toEn(String(bulkQ.marks))) || 0;
+    if (!defMarks) { setErr("প্রতি প্রশ্নের নম্বর দিন।"); return; }
+    setBusy(true);
+    let done = 0;
+    try {
+      for (const item of bulkQParsed) {
+        setBulkQProgress(`প্রশ্ন সেভ হচ্ছে: ${bn(done + 1)}/${bn(bulkQParsed.length)}`);
+        await saveRec("questions", null, {
+          className: bulkQ.className, subject: bulkQ.subject,
+          chapter: String(bulkQ.chapter).trim(), lesson: String(bulkQ.lesson || "").trim(),
+          type: bulkQ.type, question: item.question, options: item.options,
+          answer: item.answer || "", marks: item.marks || defMarks
+        });
+        done++;
+      }
+      flash(`${bn(done)}টি প্রশ্ন প্রশ্ন ব্যাংকে সেভ হয়েছে (${bulkQ.className}, ${bulkQ.subject}, ${bulkQ.chapter})।`);
+      setBulkQText("");
+    } catch (e) {
+      setErr(`মাঝপথে থেমেছে: ${bn(done)}টি সেভ হয়েছে, বাকি ${bn(bulkQParsed.length - done)}টি হয়নি। ${e.message || ""}`);
+    }
+    setBulkQProgress("");
+    setBusy(false);
+  };
   const [dedupe, setDedupe] = useState(true);
   const [preview, setPreview] = useState("");
   const [apiUrl, setApiUrl] = useState(String(settings?.smsApiUrl || ""));
@@ -19356,7 +19607,7 @@ function Questions({ questions, classes, settings, saveRec, deleteRec, askDelete
     className: "no-print flex flex-wrap gap-2 mb-4",
     role: "tablist",
     "aria-label": "প্রশ্নপত্র"
-  }, [{ id: "bank", label: "প্রশ্ন ব্যাংক" }, { id: "paper", label: "প্রশ্নপত্র সাজানো" }].map((t) => /* @__PURE__ */ React.createElement("button", {
+  }, [{ id: "bank", label: "প্রশ্ন ব্যাংক" }, { id: "bulk", label: "একসাথে অনেক প্রশ্ন রাখুন" }, { id: "paper", label: "প্রশ্নপত্র সাজানো" }].map((t) => /* @__PURE__ */ React.createElement("button", {
     key: t.id,
     role: "tab",
     "aria-selected": tab === t.id,
@@ -19569,7 +19820,38 @@ function Questions({ questions, classes, settings, saveRec, deleteRec, askDelete
     }, /* @__PURE__ */ React.createElement(Trash2, {
       size: 15
     }), "মুছুন")));
-  }))), tab === "paper" && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", {
+  }))), tab === "bulk" && React.createElement("div", { className: "card p-4 sm:p-5" },
+  React.createElement("p", { className: "font-bold text-lg" }, "একসাথে অনেক প্রশ্ন প্রশ্ন ব্যাংকে রাখুন"),
+  React.createElement("p", { className: "text-sm mt-1", style: { color: "var(--muted)" } },
+    "শ্রেণি, বিষয়, অধ্যায় একবার বাছুন। তারপর নিচের বড় ঘরে সব প্রশ্ন পেস্ট করুন, প্রতি প্রশ্নের মাঝে এক লাইন ফাঁকা রাখুন। বহুনির্বাচনী হলে অপশনগুলো ক) খ) গ) ঘ) দিয়ে পরের লাইনে লিখুন, উত্তর থাকলে “উত্তর:” দিয়ে লিখুন। প্রশ্নের শেষে বন্ধনীতে নম্বর থাকলে (যেমন (৫)) সেটাই নম্বর হবে, না থাকলে ওপরে দেওয়া নম্বর বসবে। .txt ফাইল থেকেও আনা যাবে।"),
+  React.createElement("div", { className: "grid grid-cols-2 md:grid-cols-3 gap-3 mt-4" },
+    React.createElement(Field, { label: "শ্রেণি" }, React.createElement("select", { value: bulkQ.className, onChange: (e) => setBulkQ({ ...bulkQ, className: e.target.value }) }, (classes || []).map((c) => React.createElement("option", { key: c.id }, c.name)))),
+    React.createElement(Field, { label: "বিষয়" }, React.createElement("select", { value: bulkQ.subject, onChange: (e) => setBulkQ({ ...bulkQ, subject: e.target.value }) }, allSubjects.map((x) => React.createElement("option", { key: x }, x)))),
+    React.createElement(Field, { label: "অধ্যায়" }, React.createElement("input", { value: bulkQ.chapter, placeholder: "যেমন: ১ম অধ্যায়", onChange: (e) => setBulkQ({ ...bulkQ, chapter: e.target.value }) })),
+    React.createElement(Field, { label: "পাঠ (ঐচ্ছিক)" }, React.createElement("input", { value: bulkQ.lesson, onChange: (e) => setBulkQ({ ...bulkQ, lesson: e.target.value }) })),
+    React.createElement(Field, { label: "প্রশ্নের ধরন" }, React.createElement("select", { value: bulkQ.type, onChange: (e) => setBulkQ({ ...bulkQ, type: e.target.value }) }, QUESTION_TYPES.map((x) => React.createElement("option", { key: x }, x)))),
+    React.createElement(Field, { label: "প্রতি প্রশ্নের নম্বর" }, React.createElement("input", { inputMode: "numeric", value: bn(bulkQ.marks), onChange: (e) => setBulkQ({ ...bulkQ, marks: toEn(e.target.value).replace(/\D/g, "") }) }))
+  ),
+  React.createElement("textarea", {
+    className: "w-full mt-4", rows: 12, value: bulkQText,
+    placeholder: "১। উদ্দীপকটি পড়ে প্রশ্নগুলোর উত্তর দাও... (১০)\n\n২। পরের প্রশ্ন...\n\nবহুনির্বাচনী হলে:\nবাংলাদেশের রাজধানী কোনটি?\nক) ঢাকা\nখ) চট্টগ্রাম\nগ) খুলনা\nঘ) রাজশাহী\nউত্তর: ক",
+    onChange: (e) => setBulkQText(e.target.value)
+  }),
+  React.createElement("div", { className: "flex flex-wrap items-center gap-3 mt-3" },
+    React.createElement("label", { className: "btn btn-ghost", style: { cursor: "pointer" } }, ".txt ফাইল থেকে আনুন",
+      React.createElement("input", { type: "file", accept: ".txt,text/plain", style: { display: "none" }, onChange: (e) => { const f = e.target.files && e.target.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => setBulkQText(String(rd.result || "")); rd.readAsText(f); } })),
+    React.createElement("p", { className: "font-bold flex-1" }, bulkQText.trim() ? `${bn(bulkQParsed.length)}টি প্রশ্ন পাওয়া গেছে` : "প্রশ্ন পেস্ট করলে এখানে সংখ্যা দেখাবে", bulkQProgress ? ` · ${bulkQProgress}` : ""),
+    React.createElement("button", { className: "btn btn-primary", disabled: busy || !bulkQParsed.length, onClick: saveBulkQuestions }, "সব প্রশ্ন ব্যাংকে সেভ করুন")
+  ),
+  bulkQParsed.length > 0 && React.createElement("div", { className: "mt-4 space-y-2" },
+    React.createElement("p", { className: "font-bold" }, "সেভের আগে দেখে নিন (প্রথম ৫টি)"),
+    bulkQParsed.slice(0, 5).map((item, i) => React.createElement("div", { key: i, className: "rounded-xl p-3", style: { border: "1px solid var(--line)" } },
+      React.createElement("p", { className: `font-semibold whitespace-pre-wrap ${nameCls}` }, bn(i + 1), "। ", item.question, " (", bn(item.marks || Number(toEn(String(bulkQ.marks))) || 0), ")"),
+      item.options.length > 0 && React.createElement("p", { className: "text-sm mt-1", style: { color: "var(--muted)" } }, item.options.map((op, j) => `${optLabels[j] || bn(j + 1)}) ${op}`).join("  ")),
+      item.answer ? React.createElement("p", { className: "text-sm mt-1" }, "উত্তর: ", item.answer) : null
+    ))
+  )
+), tab === "paper" && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", {
     className: "no-print exam-panel p-4 mb-5"
   }, /* @__PURE__ */ React.createElement("div", {
     className: "grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3"
