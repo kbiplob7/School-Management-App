@@ -1637,7 +1637,7 @@ th{color:var(--muted);font-size:.82rem;}
 .navitem{display:flex;align-items:center;gap:.6rem;width:100%;text-align:left;padding:.6rem .8rem;border-radius:.7rem;font-weight:600;color:#dce8dc;cursor:pointer;}
 .navitem:hover{background:rgba(255,255,255,.1);}
 .navitem.active{background:#fff;color:#14532d;}
-input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:#0f766e;flex-shrink:0;}
+input[type=checkbox],input[type=radio]{width:20px;height:20px;min-height:0;accent-color:#0f766e;flex-shrink:0;padding:0;}
 /* পরীক্ষা মডিউল: রঙিন আধুনিক */
 .exam-panel{background:linear-gradient(135deg,rgba(15,118,110,.10),rgba(29,78,216,.08) 55%,rgba(245,158,11,.12));border:1px solid #99d5cc;border-radius:1rem;}
 .dark-mode .exam-panel{border-color:#2b4a44;}
@@ -8106,6 +8106,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
   const [activateNewYear, setActivateNewYear] = useState(false);
   const [progress, setProgress] = useState("");
   const [bulkChoice, setBulkChoice] = useState("0");
+  const [bulkDrawerOpen, setBulkDrawerOpen] = useState(false);
   useScrollLock(!!confirmMode);
   const toYear = String((parseInt(sourceYear, 10) || 2026) + 1);
   const senior = cls === "৯ম" || cls === "১০ম";
@@ -8120,6 +8121,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     setConfirmMode(null);
     setProgress("");
     setBulkChoice("0");
+    setBulkDrawerOpen(false);
   };
   const yearOptions = Array.from(new Set([
     sourceYear,
@@ -8159,7 +8161,25 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     const d = dest.value || {};
     return { fromYear: sourceYear, toYear, fromClass: cls, fromSection: section, fromRoll: String(v.roll || ""), toClass: d.className, toSection: d.section, toDivision: d.division || d.group || "", toRoll: String(d.roll || ""), decision: DEC_PASS, exam: effectiveExam };
   };
-  const isSeededCohort = (v) => recordYear(v) === toYear && (v.previousClass === cls || v.annual2026?.previousClass === cls) && (v.previousSection || v.annual2026?.section || v.section) === section && (!!v.annual2026 || v.importedFrom === "annual2026" || !!v.promotion2027Applied);
+  const seededSectionMatches = (v) => {
+    const prevSec = v.previousSection || v.annual2026?.section || "";
+    if (prevSec === section)
+      return true;
+    if (cls !== "৯ম")
+      return false;
+    const div = v.division || v.group || v.annual2026?.division || "";
+    const gender = v.gender || v.annual2026?.gender || "";
+    if (section === "ক")
+      return div === "বিজ্ঞান";
+    if (section === "খ")
+      return div === "ব্যবসায় শিক্ষা";
+    if (section === "গ")
+      return div === "মানবিক" && gender !== "বালিকা" && gender !== "মেয়ে";
+    if (section === "ঘ")
+      return div === "মানবিক" && (gender === "বালিকা" || gender === "মেয়ে");
+    return false;
+  };
+  const isSeededCohort = (v) => recordYear(v) === toYear && (v.previousClass === cls || v.annual2026?.previousClass === cls) && seededSectionMatches(v) && (!!v.annual2026 || v.importedFrom === "annual2026" || !!v.promotion2027Applied);
   const existingImportedKeys = new Set((students || []).map((st) => st.value?.importedKey).filter(Boolean));
   const virtualSeedStudents = (typeof window !== "undefined" && Array.isArray(window.__naporaAnnual2026Seed) ? window.__naporaAnnual2026Seed : []).filter((v) => v.importedKey && !existingImportedKeys.has(v.importedKey)).map((v) => ({ id: "seed-" + v.importedKey.replace(/[^a-zA-Z0-9_-]/g, "-"), value: v, virtualSeed: true }));
   const promotionStudents = [...students || [], ...virtualSeedStudents];
@@ -8234,11 +8254,11 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
     const toSenior = toClass === "৯ম" || toClass === "১০ম";
     let toSection = section, toDivision = "";
     if (promoted && cls === "৮ম") {
-      toSection = targetSec[r.st.id] || (r.seeded ? r.st.value.section : section);
-      toDivision = targetDiv[r.st.id] || (r.seeded ? r.st.value.division || r.st.value.group || "" : "") || sectionDivision(classes, toClass, toSection) || r.st.value.division || r.st.value.group || "";
+      toSection = targetSec[r.st.id] || section;
+      toDivision = targetDiv[r.st.id] || sectionDivision(classes, toClass, toSection) || r.st.value.division || r.st.value.group || "";
     } else if (promoted && cls === "৯ম") {
-      toSection = targetSec[r.st.id] || (r.seeded ? r.st.value.section : section);
-      toDivision = targetDiv[r.st.id] || (r.seeded ? r.st.value.division || r.st.value.group || "" : "") || sectionDivision(classes, toClass, toSection) || r.st.value.division || r.st.value.group || "";
+      toSection = targetSec[r.st.id] || section;
+      toDivision = targetDiv[r.st.id] || sectionDivision(classes, toClass, toSection) || r.st.value.division || r.st.value.group || "";
     } else if (toSenior) {
       toDivision = r.st.value.division || r.st.value.group || sectionDivision(classes, toClass, toSection);
     }
@@ -8543,7 +8563,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
       setExamChoice(null);
       resetDraft();
     }
-  }, classes.map((c) => /* @__PURE__ */ React.createElement("option", {
+  }, classes.filter((c) => NEXT_CLASS[c.name]).map((c) => /* @__PURE__ */ React.createElement("option", {
     key: c.id
   }, c.name)))), /* @__PURE__ */ React.createElement(Field, {
     label: "২) শাখা বাছুন"
@@ -8601,7 +8621,7 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
   }, "বার্ষিক ফল পাওয়া যায়নি"), /* @__PURE__ */ React.createElement("span", {
     className: "subject-chip",
     style: { background: "#7c2d12" }
-  }, "আসল তালিকা সংস্করণ ২")), !annualName && examNames.length > 0 && /* @__PURE__ */ React.createElement("p", {
+  }, "আসল তালিকা সংস্করণ ৩")), !annualName && examNames.length > 0 && /* @__PURE__ */ React.createElement("p", {
     className: "rounded-xl px-3 py-2 mt-3 font-semibold flex gap-2",
     style: { background: "#fffbeb", color: "#92400e", border: "1px solid #fcd34d" }
   }, /* @__PURE__ */ React.createElement(AlertTriangle, {
@@ -8646,19 +8666,23 @@ function PromotionModule({ students, results, classes, settings, knownYears, sav
   }, "৩) অপশন বাছুন"), React.createElement("p", {
     className: "text-sm mt-1",
     style: { color: "var(--muted)" }
-  }, "অপশনে চাপ দিলেই হিসাব বসে যাবে। প্রতিটা অপশনের পাশে লেখা আছে ওই অপশনে কতজন প্রমোশন পাবে। তালিকা দেখে নিচের “প্রমোশন নিশ্চিত করুন” বাটনে চাপুন।", displayRows.some((r) => r.seeded) ? " বার্ষিক ফলে বিষয়ভিত্তিক ফেলের সংখ্যা নেই, শুধু পাশ/F গ্রেড আছে। তাই ১–৯ বিষয়ে ফেলসহ অপশনে শুধু পাশরাই প্রমোশন পাবে; F গ্রেডসহ সবাইকে তুলতে “সবাইকে প্রমোশন” বাছুন।" : ""), React.createElement("div", {
-    className: "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 mt-3"
-  }, bulkOptions.map((opt) => React.createElement("label", {
+  }, "নিচের ড্রয়ারে চাপ দিলে অপশনগুলো খুলবে। অপশন বাছলেই হিসাব বসে যাবে। তালিকা দেখে নিচের “প্রমোশন নিশ্চিত করুন” বাটনে চাপুন।", displayRows.some((r) => r.seeded) ? " বার্ষিক ফলে বিষয়ভিত্তিক ফেলের সংখ্যা নেই, শুধু পাশ/F গ্রেড আছে। তাই ১–৯ বিষয়ে ফেলসহ অপশনে শুধু পাশরাই প্রমোশন পাবে; F গ্রেডসহ সবাইকে তুলতে “সবাইকে প্রমোশন” বাছুন।" : ""), React.createElement("button", {
+    type: "button",
+    className: "w-full flex items-center gap-3 rounded-xl px-4 py-3 mt-3 font-bold text-left",
+    style: { border: "1.5px solid var(--primary)", background: "var(--surface2)", color: "var(--ink)" },
+    onClick: () => setBulkDrawerOpen(!bulkDrawerOpen)
+  }, React.createElement("span", { className: "flex-1" }, bulkOpt.label), React.createElement("span", {
+    className: "text-sm whitespace-nowrap",
+    style: { color: "var(--muted)" }
+  }, bn(bulkExactCount(bulkOpt)), " জন"), React.createElement("span", { style: { fontSize: "18px" } }, bulkDrawerOpen ? "▲" : "▼")), bulkDrawerOpen && React.createElement("div", {
+    className: "grid grid-cols-1 gap-2 mt-2"
+  }, bulkOptions.map((opt) => React.createElement("button", {
     key: opt.id,
-    className: "flex items-center gap-2 rounded-xl px-3 py-2 font-semibold cursor-pointer",
-    style: { border: "1px solid var(--line)", background: bulkChoice === opt.id ? "var(--surface2)" : "transparent" }
-  }, React.createElement("input", {
-    type: "radio",
-    name: "bulk-promotion-choice",
-    value: opt.id,
-    checked: bulkChoice === opt.id,
-    onChange: () => { setBulkChoice(opt.id); applyBulkChoice(opt.id); }
-  }), React.createElement("span", {
+    type: "button",
+    className: "w-full flex items-center gap-3 rounded-xl px-4 py-3 font-semibold text-left",
+    style: { border: "1px solid var(--line)", background: bulkChoice === opt.id ? "var(--surface2)" : "transparent", color: "var(--ink)" },
+    onClick: () => { setBulkChoice(opt.id); applyBulkChoice(opt.id); setBulkDrawerOpen(false); }
+  }, React.createElement("span", { style: { width: "22px", textAlign: "center" } }, bulkChoice === opt.id ? "✓" : ""), React.createElement("span", {
     className: "flex-1"
   }, opt.label), React.createElement("span", {
     className: "text-sm whitespace-nowrap",
