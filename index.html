@@ -9117,61 +9117,6 @@ function MessagesModule({ students, classes, settings, saveSettings, messages, s
   const [clsFilter, setClsFilter] = useState("সব");
   const [query, setQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState([]);
-  const [bulkQ, setBulkQ] = useState({ className: firstClass, subject: "বাংলা ১ম পত্র", chapter: "", lesson: "", type: "সৃজনশীল", marks: "১০" });
-  const [bulkQText, setBulkQText] = useState("");
-  const [bulkQProgress, setBulkQProgress] = useState("");
-  const parseBulkQuestions = (text) => {
-    const raw = String(text || "").replace(/\r/g, "").trim();
-    if (!raw) return [];
-    let blocks = raw.split(/\n\s*\n+/).map((b) => b.trim()).filter(Boolean);
-    if (blocks.length === 1) {
-      const numbered = raw.split(/\n(?=\s*(?:প্রশ্ন\s*)?[০-৯0-9]+\s*[।.)\-])/).map((b) => b.trim()).filter(Boolean);
-      if (numbered.length > 1) blocks = numbered;
-    }
-    return blocks.map((block) => {
-      const lines = block.split("\n").map((l) => l.trim()).filter(Boolean);
-      const qLines = [], options = [];
-      let answer = "", marks = null;
-      lines.forEach((line) => {
-        const opt = line.match(/^(?:[কখগঘঙচ]|[a-fA-F])\s*[).।]\s*(.+)$/);
-        const ans = line.match(/^উত্তর\s*[:：-]\s*(.+)$/);
-        if (ans) answer = ans[1].trim();
-        else if (opt && bulkQ.type === "বহুনির্বাচনী") options.push(opt[1].trim());
-        else qLines.push(line);
-      });
-      let question = qLines.join("\n").replace(/^\s*(?:প্রশ্ন\s*)?[০-৯0-9]+\s*[।.)\-]\s*/, "").trim();
-      const mEnd = question.match(/[\(\[]\s*([০-৯0-9]+)\s*[\)\]]\s*$/);
-      if (mEnd) { marks = Number(toEn(mEnd[1])); question = question.slice(0, mEnd.index).trim(); }
-      return { question, options, answer, marks };
-    }).filter((x) => x.question);
-  };
-  const bulkQParsed = parseBulkQuestions(bulkQText);
-  const saveBulkQuestions = async () => {
-    if (!String(bulkQ.chapter || "").trim()) { setErr("অধ্যায় লিখুন — অধ্যায় অনুযায়ী প্রশ্ন সাজাতে লাগবে।"); return; }
-    if (!bulkQParsed.length) { setErr("আগে ঘরে প্রশ্নগুলো পেস্ট করুন। প্রতি প্রশ্নের মাঝে এক লাইন ফাঁকা রাখুন।"); return; }
-    const defMarks = Number(toEn(String(bulkQ.marks))) || 0;
-    if (!defMarks) { setErr("প্রতি প্রশ্নের নম্বর দিন।"); return; }
-    setBusy(true);
-    let done = 0;
-    try {
-      for (const item of bulkQParsed) {
-        setBulkQProgress(`প্রশ্ন সেভ হচ্ছে: ${bn(done + 1)}/${bn(bulkQParsed.length)}`);
-        await saveRec("questions", null, {
-          className: bulkQ.className, subject: bulkQ.subject,
-          chapter: String(bulkQ.chapter).trim(), lesson: String(bulkQ.lesson || "").trim(),
-          type: bulkQ.type, question: item.question, options: item.options,
-          answer: item.answer || "", marks: item.marks || defMarks
-        });
-        done++;
-      }
-      flash(`${bn(done)}টি প্রশ্ন প্রশ্ন ব্যাংকে সেভ হয়েছে (${bulkQ.className}, ${bulkQ.subject}, ${bulkQ.chapter})।`);
-      setBulkQText("");
-    } catch (e) {
-      setErr(`মাঝপথে থেমেছে: ${bn(done)}টি সেভ হয়েছে, বাকি ${bn(bulkQParsed.length - done)}টি হয়নি। ${e.message || ""}`);
-    }
-    setBulkQProgress("");
-    setBusy(false);
-  };
   const [dedupe, setDedupe] = useState(true);
   const [preview, setPreview] = useState("");
   const [apiUrl, setApiUrl] = useState(String(settings?.smsApiUrl || ""));
@@ -19446,6 +19391,11 @@ function Admissions({ admissions, students, classes, settings, saveRec, deleteRe
     }), "মুছুন")));
   })));
 }
+
+const CHARUPATH6_LESSONS = [["গদ্য", 1, "সততার পুরস্কার", "মুহম্মদ শহীদুল্লাহ", "১-৬"], ["গদ্য", 2, "মিনু", "বনফুল", "৭-১৩"], ["গদ্য", 3, "নীল নদ আর পিরামিডের দেশ", "সৈয়দ মুজতবা আলী", "১৪-২২"], ["গদ্য", 4, "তোলপাড়", "শওকত ওসমান", "২৩-৩০"], ["গদ্য", 5, "আকাশ", "আবদুল্লাহ আল-মুতী", "৩১-৩৫"], ["গদ্য", 6, "মাদার তেরেসা", "সানজীদা খাতুন", "৩৬-৪১"], ["গদ্য", 7, "আমাদের লোকশিল্প", "কামরুল হাসান", "৪২-৪৯"], ["গদ্য", 8, "কত কাল ধরে", "আনিসুজ্জামান", "৫০-৫৪"], ["গদ্য", 9, "কার্টুন, ব্যঙ্গচিত্র ও পোস্টারের ভাষা", "সংকলিত", "৫৫-৫৯"], ["কবিতা", 1, "জন্মভূমি", "রবীন্দ্রনাথ ঠাকুর", "৬৩-৬৬"], ["কবিতা", 2, "সুখ", "কামিনী রায়", "৬৭-৭০"], ["কবিতা", 3, "মানুষ জাতি", "সত্যেন্দ্রনাথ দত্ত", "৭১-৭৫"], ["কবিতা", 4, "ঝিঙে ফুল", "কাজী নজরুল ইসলাম", "৭৬-৭৯"], ["কবিতা", 5, "আসমানি", "জসীমউদ্দীন", "৮০-৮৩"], ["কবিতা", 6, "চিঠি বিলি", "রোকনুজ্জামান খান", "৮৪-৮৭"], ["কবিতা", 7, "বাঁচতে দাও", "শামসুর রাহমান", "৮৮-৯১"], ["কবিতা", 8, "পাখির কাছে ফুলের কাছে", "আল মাহমুদ", "৯২-৯৫"], ["কবিতা", 9, "ফাগুন মাস", "হুমায়ুন আজাদ", "৯৬-১০০"]];
+const CHARUPATH6_G1_MCQ = [["‘সততার পুরস্কার’ গল্পের লেখক কে?", ["বনফুল", "মুহম্মদ শহীদুল্লাহ", "শওকত ওসমান", "আনিসুজ্জামান"], "খ", "সহজ", "লেখক পরিচিতি"], ["গল্পে কয়টি লোকের কথা বলা হয়েছে?", ["দুটি", "তিনটি", "চারটি", "পাঁচটি"], "খ", "সহজ", "পাঠভিত্তিক"], ["তিনটি লোক কোন দেশের ছিল?", ["পারস্য", "মিসর", "আরব", "তুরস্ক"], "গ", "সহজ", "পাঠভিত্তিক"], ["একজনের সর্বাঙ্গে কী ছিল?", ["টাক", "ধবল", "ক্ষত", "ফোড়া"], "খ", "সহজ", "পাঠভিত্তিক"], ["দ্বিতীয় লোকের সমস্যা কী ছিল?", ["অন্ধত্ব", "বধিরতা", "মাথায় টাক", "পঙ্গুত্ব"], "গ", "সহজ", "পাঠভিত্তিক"], ["তৃতীয় লোকের সমস্যা কী ছিল?", ["দুই চোখ অন্ধ", "এক চোখ অন্ধ", "হাত অকেজো", "কথা বলতে পারত না"], "ক", "সহজ", "পাঠভিত্তিক"], ["আল্লাহ তাদের পরীক্ষার জন্য কাকে পাঠালেন?", ["নবিকে", "ফেরেশতাকে", "রাজাকে", "ধনী ব্যক্তিকে"], "খ", "সহজ", "পাঠভিত্তিক"], ["ফেরেশতা কার দূত?", ["রাজার", "মানুষের", "আল্লাহর", "গ্রামবাসীর"], "গ", "সহজ", "পাঠভিত্তিক"], ["ফেরেশতারা কীসের তৈরি?", ["মাটির", "নুরের", "আগুনের", "পানির"], "খ", "সহজ", "শব্দার্থ"], ["‘নুর’ শব্দের অর্থ কী?", ["অন্ধকার", "জ্যোতি বা আলো", "শক্তি", "বাতাস"], "খ", "সহজ", "শব্দার্থ"], ["ফেরেশতা প্রথমে কার কাছে গেলেন?", ["অন্ধের", "টাকওয়ালার", "ধবলরোগীর", "রাজার"], "গ", "সহজ", "পাঠভিত্তিক"], ["ফেরেশতা কোন রূপ ধরে এসেছিলেন?", ["পাখির", "মানুষের", "শিশুর", "বৃদ্ধের"], "খ", "সহজ", "পাঠভিত্তিক"], ["ধবলরোগী সবচেয়ে বেশি কী চেয়েছিল?", ["ধন", "উট", "গায়ের রং ভালো হওয়া", "বাড়ি"], "গ", "সহজ", "পাঠভিত্তিক"], ["লোকেরা ধবলরোগীকে কী করত?", ["ভালোবাসত", "ঘৃণা করত", "সাহায্য করত", "সম্মান করত"], "খ", "সহজ", "পাঠভিত্তিক"], ["ধবলরোগী সুস্থ হওয়ার পর কী চাইল?", ["গাভি", "ছাগল", "উট", "ঘোড়া"], "গ", "সহজ", "পাঠভিত্তিক"], ["ধবলরোগীকে কয়টি উট দেওয়া হলো?", ["একটি গাভিন উট", "দুটি উট", "দশটি উট", "একটি বাচ্চা উট"], "ক", "মাঝারি", "পাঠভিত্তিক"], ["‘গাভিন’ অর্থ কী?", ["মোটা", "গর্ভধারণ করেছে এমন", "দুধ দেয় এমন", "বুড়ো"], "খ", "মাঝারি", "শব্দার্থ"], ["টাকওয়ালা সবচেয়ে বেশি কী চেয়েছিল?", ["টাকা", "মাথায় চুল ওঠা", "গাভি", "বাড়ি"], "খ", "সহজ", "পাঠভিত্তিক"], ["টাকওয়ালা সুস্থ হয়ে কী চাইল?", ["উট", "ছাগল", "গাভি", "জমি"], "গ", "সহজ", "পাঠভিত্তিক"], ["অন্ধ লোক সবচেয়ে বেশি কী চেয়েছিল?", ["ছাগল", "চোখ ভালো হওয়া", "ধন", "বাড়ি"], "খ", "সহজ", "পাঠভিত্তিক"], ["অন্ধ লোক চোখ ফিরে পেয়ে কী চাইল?", ["উট", "গাভি", "ছাগল", "ঘোড়া"], "গ", "সহজ", "পাঠভিত্তিক"], ["পরে তাদের মাঠ কীসে ভরে গেল?", ["ফসলে", "উট, গাভি ও ছাগলে", "গাছে", "মানুষে"], "খ", "সহজ", "পাঠভিত্তিক"], ["কিছুদিন পর ফেরেশতা আবার কেন এলেন?", ["উপহার নিতে", "পরীক্ষা করতে", "বেড়াতে", "শাস্তি দিতে"], "খ", "মাঝারি", "মূলভাব"], ["দ্বিতীয়বার ফেরেশতা নিজেকে কী বলে পরিচয় দিলেন?", ["রাজা", "বিদেশি", "ব্যবসায়ী", "আত্মীয়"], "খ", "মাঝারি", "পাঠভিত্তিক"], ["ফেরেশতা ধবলরোগীর কাছে কী চাইলেন?", ["একটি গাভি", "একটি ছাগল", "একটি উট", "টাকা"], "গ", "সহজ", "পাঠভিত্তিক"], ["ধবলরোগী উট না দেওয়ার কী অজুহাত দিল?", ["উট অসুস্থ", "উটের অনেক দাম", "উট নেই", "উট বিক্রি হয়ে গেছে"], "খ", "মাঝারি", "পাঠভিত্তিক"], ["ধবলরোগী নিজের আগের অবস্থা সম্পর্কে কী বলল?", ["স্বীকার করল", "অস্বীকার করল", "চুপ থাকল", "কাঁদল"], "খ", "মাঝারি", "মূলভাব"], ["ফেরেশতা টাকওয়ালার কাছে কী চাইলেন?", ["উট", "গাভি", "ছাগল", "দুধ"], "খ", "সহজ", "পাঠভিত্তিক"], ["টাকওয়ালা ফেরেশতাকে কী দিল?", ["একটি গাভি", "দুধ", "কিছুই দিল না", "টাকা"], "গ", "সহজ", "পাঠভিত্তিক"], ["ফেরেশতা অন্ধ ছিল এমন লোকের কাছে কী চাইলেন?", ["একটি ছাগল", "একটি উট", "একটি গাভি", "জমি"], "ক", "সহজ", "পাঠভিত্তিক"], ["ছাগল চাওয়ার কারণ ফেরেশতা কী বললেন?", ["ব্যবসা করবেন", "ছাগল বেচে দেশে ফিরবেন", "পালন করবেন", "উপহার দেবেন"], "খ", "মাঝারি", "পাঠভিত্তিক"], ["তৃতীয় লোক নিজের আগের অবস্থা সম্পর্কে কী করল?", ["অস্বীকার করল", "স্বীকার করল", "এড়িয়ে গেল", "রাগ করল"], "খ", "মাঝারি", "মূলভাব"], ["তৃতীয় লোক ফেরেশতাকে কী বলল?", ["পরে এসো", "যা চাও লও", "ছাগল দেওয়া যাবে না", "দাম দাও"], "খ", "মাঝারি", "পাঠভিত্তিক"], ["শেষে ফেরেশতা তৃতীয় লোককে কী বললেন?", ["ছাগল নিয়ে যাব", "তোমার জিনিস তোমারই থাক", "আরও ধন পাবে", "দেশে চলো"], "খ", "মাঝারি", "পাঠভিত্তিক"], ["আল্লাহ কার ওপর খুশি হলেন?", ["ধবলরোগীর", "টাকওয়ালার", "অন্ধ ছিল এমন লোকের", "সবার"], "গ", "সহজ", "মূলভাব"], ["আল্লাহ কাদের ওপর বেজার হলেন?", ["প্রথম দুজনের", "তৃতীয়জনের", "সবার", "কারো নয়"], "ক", "সহজ", "মূলভাব"], ["‘বেজার’ অর্থ কী?", ["খুশি", "অখুশি বা অসন্তুষ্ট", "অবাক", "ক্লান্ত"], "খ", "সহজ", "শব্দার্থ"], ["‘আমির’ অর্থ কী?", ["গরিব", "ধনী", "রাজা", "সৈনিক"], "খ", "সহজ", "শব্দার্থ"], ["‘পুঁজি’ অর্থ কী?", ["ঋণ", "সম্বল বা মূলধন", "লাভ", "খরচ"], "খ", "মাঝারি", "শব্দার্থ"], ["‘দোহাই’ অর্থ কী?", ["কসম বা অনুরোধ", "আদেশ", "প্রশ্ন", "উত্তর"], "ক", "মাঝারি", "শব্দার্থ"], ["‘কসম’ অর্থ কী?", ["শপথ", "মিথ্যা", "রাগ", "ভয়"], "ক", "সহজ", "শব্দার্থ"], ["‘স্বর্গীয় দূত’ বলতে বোঝায়—", ["রাজার দূত", "আল্লাহর বার্তাবাহক", "ডাকপিয়ন", "সৈনিক"], "খ", "মাঝারি", "শব্দার্থ"], ["পাঠের উদ্দেশ্য কোনটি?", ["ধনী হওয়া", "সততা ও কৃতজ্ঞতাবোধ অর্জন", "ব্যবসা শেখা", "ভ্রমণ করা"], "খ", "মাঝারি", "মূলভাব"], ["গল্পটি কোন ধরনের কাহিনি অবলম্বনে রচিত?", ["রূপকথা", "হাদিসের কাহিনি", "ঐতিহাসিক যুদ্ধ", "লোকগান"], "খ", "মাঝারি", "পাঠ পরিচিতি"], ["গল্পের মূল বাণী কোনটি?", ["ধনই সুখ", "আল্লাহ সৎ লোককে পুরস্কার দেন", "বিদেশ ভ্রমণ ভালো", "পশুপালন লাভজনক"], "খ", "মাঝারি", "মূলভাব"], ["মুহম্মদ শহীদুল্লাহর জন্ম কত সালে?", ["১৮৭৫", "১৮৮৫", "১৮৯৫", "১৯০৫"], "খ", "মাঝারি", "লেখক পরিচিতি"], ["মুহম্মদ শহীদুল্লাহর জন্মস্থান কোন জেলায়?", ["ঢাকা", "চব্বিশ পরগনা", "রাজশাহী", "কলকাতা"], "খ", "মাঝারি", "লেখক পরিচিতি"], ["তিনি কোন বিষয়ে বি.এ. অনার্স করেন?", ["বাংলা", "ইংরেজি", "সংস্কৃত", "ইতিহাস"], "গ", "কঠিন", "লেখক পরিচিতি"], ["তিনি পিএইচডি ডিগ্রি কোথা থেকে লাভ করেন?", ["ঢাকা বিশ্ববিদ্যালয়", "কলকাতা বিশ্ববিদ্যালয়", "প্যারিসের সোরবন বিশ্ববিদ্যালয়", "রাজশাহী বিশ্ববিদ্যালয়"], "গ", "কঠিন", "লেখক পরিচিতি"], ["মুহম্মদ শহীদুল্লাহ মৃত্যুবরণ করেন কত সালে?", ["১৯৫৯", "১৯৬৯", "১৯৭৯", "১৯৪৯"], "খ", "মাঝারি", "লেখক পরিচিতি"]];
+const CHARUPATH6_G1_SHORT = [["তিন লোকের সমস্যা কী কী ছিল?", "একজনের সর্বাঙ্গে ধবল ছিল, দ্বিতীয়জনের মাথায় টাক ছিল এবং তৃতীয়জন দুই চোখে অন্ধ ছিল।"], ["ফেরেশতা কেন মানুষের রূপ ধরে এসেছিলেন?", "তিন লোকের সততা ও কৃতজ্ঞতা পরীক্ষা করার জন্য ফেরেশতা মানুষের রূপ ধরে এসেছিলেন, যাতে তারা তাঁকে চিনতে না পারে।"], ["ধবলরোগী প্রথমে কী চেয়েছিল? সুস্থ হয়ে কী চাইল?", "প্রথমে সে গায়ের রং ভালো হওয়া চেয়েছিল। সুস্থ হয়ে সে একটি গাভিন উট চাইল।"], ["টাকওয়ালা প্রথমে কী চেয়েছিল? সুস্থ হয়ে কী চাইল?", "প্রথমে সে মাথায় চুল ওঠা চেয়েছিল। সুস্থ হয়ে সে একটি গাভিন গাভি চাইল।"], ["অন্ধ লোক প্রথমে কী চেয়েছিল? চোখ ফিরে পেয়ে কী চাইল?", "প্রথমে সে চোখ ভালো হওয়া চেয়েছিল। চোখ ফিরে পেয়ে সে একটি গাভিন ছাগল চাইল।"], ["গাভিন পশু দেওয়ার তাৎপর্য কী?", "গাভিন পশু থেকে বাচ্চা হয়ে ধীরে ধীরে অনেক পশু হবে। এতে তাদের সম্পদ বাড়ার সুযোগ তৈরি হলো।"], ["দ্বিতীয়বার ফেরেশতা নিজেকে বিদেশি বললেন কেন?", "তারা আগের উপকার মনে রেখেছে কি না এবং প্রয়োজনে সাহায্য করে কি না, তা পরীক্ষা করার জন্য তিনি নিজেকে অসহায় বিদেশি বলে পরিচয় দিলেন।"], ["ধবলরোগী উট দিতে অস্বীকার করে কী বলল?", "সে বলল, উটের অনেক দাম; এত দামি উট দেওয়া যায় না। সে নিজের আগের রোগের কথাও অস্বীকার করল।"], ["টাকওয়ালার আচরণে কোন দোষ প্রকাশ পায়?", "তার আচরণে অকৃতজ্ঞতা, কৃপণতা ও অসততা প্রকাশ পায়। উপকার পেয়েও সে উপকারের কথা স্বীকার করেনি, সাহায্যও করেনি।"], ["তৃতীয় লোক প্রথম দুজনের থেকে আলাদা কেন?", "তৃতীয় লোক নিজের আগের অন্ধত্বের কথা সততার সঙ্গে স্বীকার করেছে এবং ফেরেশতাকে যা চান তাই নিতে বলেছে। প্রথম দুজন তা করেনি।"], ["‘যা চাও লও’—এই উক্তিতে কোন মনোভাব প্রকাশ পায়?", "এতে কৃতজ্ঞতা, উদারতা ও সততা প্রকাশ পায়। সে মনে করেছে, সবই আল্লাহর দান; তাই প্রয়োজনে দিতে তার আপত্তি নেই।"], ["আল্লাহ প্রথম দুজনের ওপর বেজার হলেন কেন?", "তারা সুস্থতা ও সম্পদ পেয়েও আগের অবস্থা অস্বীকার করেছে এবং অসহায় মানুষকে সাহায্য করেনি। এই অকৃতজ্ঞতা ও অসততার কারণে আল্লাহ তাদের ওপর বেজার হলেন।"], ["গল্পের নাম ‘সততার পুরস্কার’ রাখা হয়েছে কেন?", "গল্পে সৎ ও কৃতজ্ঞ তৃতীয় লোক আল্লাহর সন্তুষ্টি ও সম্পদ রক্ষার পুরস্কার পেয়েছে। তাই নামটি যথার্থ হয়েছে।"], ["এই গল্পে সততা বলতে কী বোঝানো হয়েছে?", "নিজের আগের অবস্থা ও পাওয়া উপকার সত্যিকারভাবে স্বীকার করা এবং কৃতজ্ঞ থাকাকেই এখানে সততা বোঝানো হয়েছে।"], ["কৃতজ্ঞতা মানুষের জীবনে কেন দরকার? পাঠের আলোকে লেখো।", "কৃতজ্ঞ মানুষ উপকার মনে রাখে, অন্যকে সাহায্য করে এবং আল্লাহর সন্তুষ্টি লাভ করে। অকৃতজ্ঞতা মানুষকে অসৎ ও স্বার্থপর করে তোলে।"], ["শব্দার্থ লেখো: নুর, গাভিন।", "নুর—জ্যোতি বা আলো। গাভিন—গর্ভধারণ করেছে এমন।"], ["শব্দার্থ লেখো: বেজার, আমির, পুঁজি, দোহাই।", "বেজার—অখুশি বা অসন্তুষ্ট। আমির—ধনী। পুঁজি—সম্বল বা মূলধন। দোহাই—কসম বা অনুরোধ।"], ["মুহম্মদ শহীদুল্লাহ সম্পর্কে দুটি তথ্য লেখো।", "তিনি ১৮৮৫ সালে চব্বিশ পরগনায় জন্মগ্রহণ করেন এবং প্যারিসের সোরবন বিশ্ববিদ্যালয় থেকে পিএইচডি ডিগ্রি লাভ করেন।"], ["গল্পটি হাদিসের কাহিনি অবলম্বনে রচিত—কথাটির অর্থ কী?", "গল্পের মূল ঘটনা হাদিসে বর্ণিত একটি শিক্ষামূলক কাহিনি থেকে নেওয়া হয়েছে এবং লেখক তা সহজ ভাষায় সাজিয়েছেন।"], ["গল্পটি থেকে তুমি কী শিক্ষা পেলে? দুটি বাক্যে লেখো।", "আমরা সবসময় সত্য কথা বলব এবং পাওয়া উপকারের জন্য কৃতজ্ঞ থাকব। অসহায় মানুষকে সাহায্য করলে আল্লাহ খুশি হন।"]];
+const CHARUPATH6_G1_CREATIVE = [["রাফি একসময় অসুস্থতার কারণে স্কুলে যেতে পারত না। সুস্থ হয়ে সে বৃত্তি পেল। পরে এক অসহায় সহপাঠী বই কেনার সাহায্য চাইলে রাফি বলল, ‘আমি তো কখনো অসুস্থই ছিলাম না।’\nক. ‘সততার পুরস্কার’ গল্পের লেখক কে? (১)\nখ. ফেরেশতা মানুষের রূপ ধরে এসেছিলেন কেন? (২)\nগ. রাফির আচরণে গল্পের কোন চরিত্রের মিল পাওয়া যায়? ব্যাখ্যা করো। (৩)\nঘ. ‘অকৃতজ্ঞতা মানুষের পতনের কারণ’—উদ্দীপক ও গল্পের আলোকে মতামত দাও। (৪)", "ক. মুহম্মদ শহীদুল্লাহ। খ. সততা পরীক্ষার জন্য। গ. ধবলরোগী/টাকওয়ালার মতো আগের অবস্থা অস্বীকার ও অকৃতজ্ঞতা। ঘ. উপকার ভুলে গেলে মানুষ অসৎ হয়, আল্লাহর অসন্তুষ্টি ও মর্যাদাহানি ঘটে—যুক্তিসহ লিখতে হবে।"], ["মিতা চোখের সমস্যায় পড়াশোনা করতে পারত না। চিকিৎসার পর সে ভালো ফল করল। এখন সে প্রতি সপ্তাহে দৃষ্টিপ্রতিবন্ধী এক ছোট শিক্ষার্থীকে পড়ে শোনায়।\nক. তৃতীয় লোকের সমস্যা কী ছিল? (১)\nখ. তৃতীয় লোককে সৎ বলা যায় কেন? (২)\nগ. মিতার কাজে গল্পের কোন দিকটি ফুটে উঠেছে? ব্যাখ্যা করো। (৩)\nঘ. মিতা ও তৃতীয় লোকের মানসিকতার তুলনা করো। (৪)", "ক. দুই চোখ অন্ধ ছিল। খ. আগের অবস্থা স্বীকার ও উদারতার জন্য। গ. কৃতজ্ঞতা ও উপকারের প্রতিদান। ঘ. দুজনেই পাওয়া সুযোগকে অন্যের কল্যাণে ব্যবহার করেছে।"], ["করিম গরিব অবস্থা থেকে ব্যবসা করে ধনী হলো। এক বৃদ্ধ পথিক খাবার চাইলে সে বলল, ‘আমি জন্ম থেকেই ধনী, কাউকে কিছু দিই না।’\nক. ‘আমির’ অর্থ কী? (১)\nখ. ধবলরোগী উট দিতে চায়নি কেন? (২)\nগ. করিমের কথায় গল্পের কোন শিক্ষার বিপরীত দিক দেখা যায়? (৩)\nঘ. করিমের পরিণতি গল্পের আলোকে কেমন হতে পারে বলে তুমি মনে করো? (৪)", "ক. ধনী। খ. উটের দাম বেশি বলে অজুহাত দিয়েছিল। গ. সততা ও কৃতজ্ঞতার বিপরীত—অস্বীকার ও কৃপণতা। ঘ. অকৃতজ্ঞতার কারণে সম্পদ ও মর্যাদা হারানোর আশঙ্কা।"], ["সাকিব পরীক্ষার আগে বন্ধু নাঈমের নোট পড়ে ভালো নম্বর পেল। ফল বের হলে সে বলল, ‘আমি কারো সাহায্য ছাড়াই ভালো করেছি।’\nক. ফেরেশতা কার দূত? (১)\nখ. প্রথম দুজনকে অকৃতজ্ঞ বলা হয় কেন? (২)\nগ. সাকিবের আচরণ গল্পের কোন ঘটনার সঙ্গে মেলে? ব্যাখ্যা করো। (৩)\nঘ. সাকিবের উচিত ছিল কী? গল্পের শিক্ষার আলোকে লেখো। (৪)", "ক. আল্লাহর। খ. উপকার ও আগের অবস্থা অস্বীকার করায়। গ. ধবলরোগী ও টাকওয়ালার অস্বীকারের সঙ্গে। ঘ. সাহায্যের কথা স্বীকার করে কৃতজ্ঞতা জানানো ও প্রয়োজনে সাহায্য করা।"], ["নুসরাত দীর্ঘদিন অসুস্থ ছিল। সুস্থ হয়ে সে হাসপাতালে অসহায় রোগীদের সেবা করতে শুরু করল।\nক. ‘নুর’ অর্থ কী? (১)\nখ. আল্লাহ তৃতীয় লোকের ওপর খুশি হলেন কেন? (২)\nগ. নুসরাতের কাজে কোন গুণ প্রকাশ পেয়েছে? গল্পের সঙ্গে মিলিয়ে লেখো। (৩)\nঘ. ‘পাওয়া উপকার অন্যের উপকারে লাগানোই প্রকৃত কৃতজ্ঞতা’—বিশ্লেষণ করো। (৪)", "ক. জ্যোতি বা আলো। খ. সততা ও উদারতার জন্য। গ. কৃতজ্ঞতা ও মানবসেবা। ঘ. তৃতীয় লোক ও নুসরাতের উদাহরণে ব্যাখ্যা।"], ["হাসান একসময় অন্যের বাড়িতে কাজ করত। এখন সে বড় ব্যবসায়ী। গরিব আত্মীয় সাহায্য চাইলে সে পরিচয়ই অস্বীকার করল।\nক. গল্পে কয়টি লোকের কথা বলা হয়েছে? (১)\nখ. ‘বেজার’ বলতে কী বোঝায়? (২)\nগ. হাসানের আচরণে গল্পের কোন চরিত্রদের ছায়া আছে? (৩)\nঘ. সম্পদ মানুষকে বদলে দেয় কি না—গল্প ও উদ্দীপকের আলোকে আলোচনা করো। (৪)", "ক. তিনটি। খ. অখুশি বা অসন্তুষ্ট। গ. প্রথম দুজনের। ঘ. সম্পদ নয়, মানুষের মনোভাবই আসল; তৃতীয় লোক ধনী হয়েও সৎ ছিল।"], ["তানিয়া গণিতে দুর্বল ছিল। শিক্ষকের বাড়তি যত্নে সে ভালো করল। এখন সে দুর্বল সহপাঠীদের গণিত বুঝিয়ে দেয়।\nক. অন্ধ লোক চোখ ফিরে পেয়ে কী চেয়েছিল? (১)\nখ. ‘যা চাও লও’ কথাটির তাৎপর্য কী? (২)\nগ. তানিয়ার কাজে গল্পের মূলভাব কীভাবে প্রতিফলিত হয়েছে? (৩)\nঘ. তানিয়া ও তৃতীয় লোকের মধ্যে সাদৃশ্য-বৈসাদৃশ্য লেখো। (৪)", "ক. একটি গাভিন ছাগল। খ. কৃতজ্ঞতা ও উদারতা। গ. উপকার মনে রেখে অন্যের উপকার করা। ঘ. দুজনেই কৃতজ্ঞ; ক্ষেত্র আলাদা—একজন সম্পদে, অন্যজন জ্ঞানে।"], ["আরিফ রাস্তায় একটি মানিব্যাগ পেয়ে মালিককে ফিরিয়ে দিল। মালিক পুরস্কার দিতে চাইলে সে বলল, ‘এটা আমার দায়িত্ব।’\nক. ‘কসম’ অর্থ কী? (১)\nখ. গল্পের নাম ‘সততার পুরস্কার’ কেন? (২)\nগ. আরিফের কাজে গল্পের কোন শিক্ষা পাওয়া যায়? (৩)\nঘ. সততার পুরস্কার সবসময় অর্থে মাপা যায় কি না—মতামত দাও। (৪)", "ক. শপথ। খ. সৎ লোক পুরস্কার পেয়েছে বলে। গ. সততা ও দায়িত্ববোধ। ঘ. পুরস্কার হতে পারে সম্মান, আত্মতৃপ্তি ও আল্লাহর সন্তুষ্টি।"], ["লিমা আগে তোতলামির জন্য লজ্জা পেত। অনুশীলনে সে বিতর্কে ভালো করল। এখন সে তোতলামি থাকা এক শিক্ষার্থীকে উপহাস না করে সাহস দেয়।\nক. ধবলরোগীকে লোকেরা কী করত? (১)\nখ. ধবলরোগী গায়ের রং ভালো হতে চেয়েছিল কেন? (২)\nগ. লিমার আচরণ ধবলরোগীর আচরণ থেকে কীভাবে আলাদা? (৩)\nঘ. নিজের দুর্বলতার অভিজ্ঞতা মানুষকে সহানুভূতিশীল করে—গল্পের আলোকে মূল্যায়ন করো। (৪)", "ক. ঘৃণা করত। খ. লোকের ঘৃণা থেকে মুক্তি পেতে। গ. লিমা অভিজ্ঞতা মনে রেখে সাহায্য করে, ধবলরোগী অস্বীকার করে। ঘ. তৃতীয় লোক ও লিমার উদাহরণে সহানুভূতির গুরুত্ব।"], ["বন্যায় গ্রামের অনেকের ঘর ভেঙে গেল। দুই ধনী ব্যক্তি সাহায্য না করে বললেন, তাঁদের সম্পদ কমে যাবে। এক সাধারণ কৃষক নিজের গোলার ধান ভাগ করে দিলেন।\nক. ফেরেশতা দ্বিতীয়বার কী পরিচয়ে এলেন? (১)\nখ. ফেরেশতা ছাগল চেয়েছিলেন কেন? (২)\nগ. সাধারণ কৃষকের সঙ্গে গল্পের কার মিল আছে? ব্যাখ্যা করো। (৩)\nঘ. দুর্যোগে ধনী দুজনের আচরণ গল্পের শিক্ষার আলোকে মূল্যায়ন করো। (৪)", "ক. বিদেশি পরিচয়ে। খ. ছাগল বেচে দেশে ফেরার কথা বলে পরীক্ষা করতে। গ. তৃতীয় লোকের সঙ্গে—উদারতা ও কৃতজ্ঞতায়। ঘ. অকৃতজ্ঞতা ও স্বার্থপরতার নিন্দা, মানবিক দায়িত্বের কথা।"]];
 const QUESTION_TYPES = ["সৃজনশীল", "বহুনির্বাচনী", "সংক্ষিপ্ত", "রচনামূলক"];
 function Questions({ questions, classes, settings, saveRec, deleteRec, askDelete, flash, setErr, busy, setBusy }) {
   const [tab, setTab] = useState("bank");
@@ -19461,7 +19411,10 @@ function Questions({ questions, classes, settings, saveRec, deleteRec, askDelete
     question: "",
     options: "",
     answer: "",
-    marks: "১০"
+    marks: "১০",
+    difficulty: "মাঝারি",
+    source: "",
+    tags: ""
   };
   const [form, setForm] = useState(null);
   const [editId, setEditId] = useState(null);
@@ -19470,6 +19423,7 @@ function Questions({ questions, classes, settings, saveRec, deleteRec, askDelete
   const [fChapter, setFChapter] = useState("");
   const [fLesson, setFLesson] = useState("");
   const [fType, setFType] = useState("সব");
+  const [fDifficulty, setFDifficulty] = useState("সব");
   const [q, setQ] = useState("");
   const [paper, setPaper] = useState({
     className: firstClass,
@@ -19482,6 +19436,91 @@ function Questions({ questions, classes, settings, saveRec, deleteRec, askDelete
   const [selectedIds, setSelectedIds] = useState([]);
   const [showAnswers, setShowAnswers] = useState(false);
   const [paperReady, setPaperReady] = useState(false);
+  const [bulkQ, setBulkQ] = useState({ className: firstClass, subject: "বাংলা ১ম পত্র", chapter: "", lesson: "", type: "সৃজনশীল", marks: "১০", difficulty: "মাঝারি", source: "", tags: "" });
+  const [bulkQText, setBulkQText] = useState("");
+  const [bulkQProgress, setBulkQProgress] = useState("");
+  const parseBulkQuestions = (text) => {
+    const raw = String(text || "").replace(/\r/g, "").replace(/\*\*/g, "").replace(/\*/g, "").trim();
+    if (!raw) return [];
+    let blocks = raw.split(/\n\s*\n+/).map((b) => b.trim()).filter(Boolean);
+    blocks = blocks.flatMap((block) => {
+      const numberedLines = (block.match(/(?:^|\n)\s*(?:প্রশ্ন\s*)?[০-৯0-9]+\s*[।.)\-]/g) || []).length;
+      if (numberedLines >= 2) return block.split(/\n(?=\s*(?:প্রশ্ন\s*)?[০-৯0-9]+\s*[।.)\-])/).map((b) => b.trim()).filter(Boolean);
+      return [block];
+    });
+    return blocks.map((block) => {
+      const meta = {};
+      const lines = block.split("\n").map((l) => l.trim()).filter(Boolean);
+      const qLines = [], options = [];
+      let answer = "", marks = null;
+      lines.forEach((line) => {
+        const m = line.match(/^(অধ্যায়|পাঠ|ধরন|কঠিনতা|উৎস|ট্যাগ|নম্বর)\s*[:：]\s*(.+)$/);
+        if (m) {
+          if (m[1] === "নম্বর") marks = Number(toEn(m[2])) || marks;
+          else meta[m[1]] = m[2].trim();
+          return;
+        }
+        const inline = [...line.matchAll(/(?:^|\s)([কখগঘঙচ])\s*[.।)]\s*/g)];
+        const ansInline = line.match(/[—\-–]?\s*উত্তর\s*[:：]\s*(.+)$/);
+        if ((bulkQ.type === "বহুনির্বাচনী" && inline.length >= 2) || (inline.length >= 4 && ansInline)) {
+          const qpart = line.slice(0, inline[0].index).replace(/[—\-–]\s*$/, "").trim();
+          if (qpart) qLines.push(qpart);
+          inline.forEach((mm, idx) => {
+            const st = mm.index + mm[0].length;
+            const en = idx + 1 < inline.length ? inline[idx + 1].index : line.length;
+            const opt = line.slice(st, en).replace(/[—\-–]?\s*উত্তর\s*[:：].*$/, "").trim();
+            if (opt) options.push(opt);
+          });
+          if (ansInline) answer = ansInline[1].trim();
+          return;
+        }
+        const opt = line.match(/^(?:[কখগঘঙচ]|[a-fA-F])\s*[).।]\s*(.+)$/);
+        const ans = line.match(/^[—\-–]?\s*উত্তর\s*[:：-]\s*(.+)$/);
+        if (ans) answer = ans[1].trim();
+        else if (opt && bulkQ.type === "বহুনির্বাচনী") options.push(opt[1].trim());
+        else qLines.push(line);
+      });
+      let question = qLines.join("\n").replace(/^\s*(?:প্রশ্ন\s*)?[০-৯0-9]+\s*[।.)\-]\s*/, "").trim();
+      const mEnd = question.match(/[\(\[]\s*([০-৯0-9]+)\s*[\)\]]\s*$/);
+      if (mEnd) { marks = Number(toEn(mEnd[1])); question = question.slice(0, mEnd.index).trim(); }
+      return { question, options, answer, marks, chapter: meta["অধ্যায়"] || "", lesson: meta["পাঠ"] || "", type: meta["ধরন"] || "", difficulty: meta["কঠিনতা"] || "", source: meta["উৎস"] || "", tags: meta["ট্যাগ"] || "" };
+    }).filter((x) => x.question);
+  };
+  const bulkQParsed = parseBulkQuestions(bulkQText);
+  const saveBulkQuestions = async () => {
+    if (!bulkQParsed.length) { setErr("আগে ঘরে প্রশ্নগুলো পেস্ট করুন। প্রতি প্রশ্নের মাঝে এক লাইন ফাঁকা রাখুন, অথবা প্রতি লাইনে নম্বর দিয়ে লিখুন।"); return; }
+    if (!String(bulkQ.chapter || "").trim() && bulkQParsed.some((x) => !x.chapter)) { setErr("অধ্যায় লিখুন — অধ্যায় অনুযায়ী প্রশ্ন সাজাতে লাগবে। চাইলে প্রতি প্রশ্নের আগে “অধ্যায়:” লিখেও দেওয়া যায়।"); return; }
+    const defMarks = Number(toEn(String(bulkQ.marks))) || 0;
+    if (!defMarks && bulkQParsed.some((x) => !x.marks)) { setErr("প্রতি প্রশ্নের নম্বর দিন।"); return; }
+    const normQ = (x) => String(x || "").replace(/\s+/g, "").replace(/[।?.,:;'"“”‘’()\[\]—\-]/g, "").toLowerCase();
+    const existingKeys = new Set((questions || []).map((x) => [x.value.className, x.value.subject, x.value.chapter, normQ(x.value.question)].join("|")));
+    setBusy(true);
+    let done = 0, skipped = 0;
+    try {
+      for (const item of bulkQParsed) {
+        setBulkQProgress(`প্রশ্ন সেভ হচ্ছে: ${bn(done + skipped + 1)}/${bn(bulkQParsed.length)}`);
+        const chapter = item.chapter || String(bulkQ.chapter).trim();
+        const key = [bulkQ.className, bulkQ.subject, chapter, normQ(item.question)].join("|");
+        if (existingKeys.has(key)) { skipped++; continue; }
+        await saveRec("questions", null, {
+          className: bulkQ.className, subject: bulkQ.subject,
+          chapter, lesson: item.lesson || String(bulkQ.lesson || "").trim(),
+          type: item.type || bulkQ.type, question: item.question, options: item.options,
+          answer: item.answer || "", marks: item.marks || defMarks,
+          difficulty: item.difficulty || bulkQ.difficulty || "মাঝারি",
+          source: item.source || bulkQ.source || "", tags: item.tags || bulkQ.tags || ""
+        });
+        existingKeys.add(key);
+        done++;
+      }
+      flash(`${bn(done)}টি নতুন প্রশ্ন প্রশ্ন ব্যাংকে সেভ হয়েছে (${bulkQ.className}, ${bulkQ.subject})${skipped ? ` · ${bn(skipped)}টি আগেই ছিল বলে বাদ গেছে` : ""}।`);
+      if (done) setBulkQText("");
+    } catch (e) {
+      setErr(`মাঝপথে থেমেছে: ${bn(done)}টি সেভ হয়েছে, বাকি ${bn(bulkQParsed.length - done - skipped)}টি হয়নি। ${e.message || ""}`);
+    }
+    setBulkQProgress("");
+    setBusy(false);
+  };
   const allSubjects = Array.from(new Set([...subjectNames, ...(questions || []).map((x) => x.value.subject).filter(Boolean)]));
   const optionsOf = (x) => Array.isArray(x) ? x : String(x || "").split(`
 `).map((s) => s.trim()).filter(Boolean);
@@ -19493,11 +19532,13 @@ function Questions({ questions, classes, settings, saveRec, deleteRec, askDelete
       return false;
     if (fType !== "সব" && v.type !== fType)
       return false;
+    if (fDifficulty !== "সব" && (v.difficulty || "মাঝারি") !== fDifficulty)
+      return false;
     if (fChapter.trim() && !String(v.chapter || "").includes(fChapter.trim()))
       return false;
     if (fLesson.trim() && !String(v.lesson || "").includes(fLesson.trim()))
       return false;
-    if (q.trim() && ![v.question, v.answer, v.chapter, v.lesson].some((s) => String(s || "").includes(q.trim())))
+    if (q.trim() && ![v.question, v.answer, v.chapter, v.lesson, v.tags, v.source, v.difficulty].some((s) => String(s || "").includes(q.trim())))
       return false;
     return true;
   });
@@ -19533,6 +19574,9 @@ function Questions({ questions, classes, settings, saveRec, deleteRec, askDelete
         lesson: String(form.lesson || "").trim(),
         options: optionsOf(form.options),
         answer: String(form.answer || "").trim(),
+        difficulty: form.difficulty || "মাঝারি",
+        source: String(form.source || "").trim(),
+        tags: String(form.tags || "").trim(),
         marks
       });
       setForm(null);
@@ -19561,7 +19605,8 @@ function Questions({ questions, classes, settings, saveRec, deleteRec, askDelete
       const k = `${x.value.type}|${x.value.chapter || ""}`;
       (groups[k] ??= []).push(x);
     });
-    const queues = Object.values(groups);
+    const shuffleArr = (arr) => arr.map((x) => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+    const queues = shuffleArr(Object.values(groups).map((q) => shuffleArr(q)));
     const picked = [];
     let total = 0;
     let progressed = true;
@@ -19602,19 +19647,64 @@ function Questions({ questions, classes, settings, saveRec, deleteRec, askDelete
     chapter: ch,
     count: selected.filter((x) => (x.value.chapter || "—") === ch).length
   }));
+
+  const class6Name = (classes || []).find((c) => /^(৬ষ্ঠ|ষষ্ঠ|৬)$/.test(String(c.name).trim()))?.name || "৬ষ্ঠ";
+  const normQuestionKey = (x) => String(x || "").replace(/\s+/g, "").replace(/[।?.,:;'"“”‘’()\[\]—\-]/g, "").toLowerCase();
+  const charupathPackRecords = [
+    ...CHARUPATH6_G1_MCQ.map((x, i) => ({ packId: "charupath6-goddo1", packNo: `mcq-${i + 1}`, className: class6Name, subject: "বাংলা ১ম পত্র", chapter: "গদ্য ১: সততার পুরস্কার", lesson: "সততার পুরস্কার — মুহম্মদ শহীদুল্লাহ", type: "বহুনির্বাচনী", question: x[0], options: x[1], answer: x[2], marks: 1, difficulty: x[3], source: "তৈরি প্যাক: চারুপাঠ (ষষ্ঠ শ্রেণি)", tags: x[4] })),
+    ...CHARUPATH6_G1_SHORT.map((x, i) => ({ packId: "charupath6-goddo1", packNo: `short-${i + 1}`, className: class6Name, subject: "বাংলা ১ম পত্র", chapter: "গদ্য ১: সততার পুরস্কার", lesson: "সততার পুরস্কার — মুহম্মদ শহীদুল্লাহ", type: "সংক্ষিপ্ত", question: x[0], options: [], answer: x[1], marks: 2, difficulty: "মাঝারি", source: "তৈরি প্যাক: চারুপাঠ (ষষ্ঠ শ্রেণি)", tags: "সংক্ষিপ্ত; পাঠভিত্তিক" })),
+    ...CHARUPATH6_G1_CREATIVE.map((x, i) => ({ packId: "charupath6-goddo1", packNo: `creative-${i + 1}`, className: class6Name, subject: "বাংলা ১ম পত্র", chapter: "গদ্য ১: সততার পুরস্কার", lesson: "সততার পুরস্কার — মুহম্মদ শহীদুল্লাহ", type: "সৃজনশীল", question: x[0], options: [], answer: x[1], marks: 10, difficulty: i % 2 ? "কঠিন" : "মাঝারি", source: "তৈরি প্যাক: চারুপাঠ (ষষ্ঠ শ্রেণি)", tags: "সৃজনশীল; উদ্দীপকভিত্তিক" }))
+  ];
+  const packDoneKeys = new Set((questions || []).flatMap((x) => [
+    x.value.packId && x.value.packNo ? `${x.value.packId}|${x.value.packNo}` : "",
+    [x.value.className, x.value.subject, x.value.chapter, normQuestionKey(x.value.question)].join("|")
+  ]).filter(Boolean));
+  const packRemaining = charupathPackRecords.filter((r) => !packDoneKeys.has(`${r.packId}|${r.packNo}`) && !packDoneKeys.has([r.className, r.subject, r.chapter, normQuestionKey(r.question)].join("|")));
+  const [packProgress, setPackProgress] = useState("");
+  async function importCharupathPack() {
+    if (!packRemaining.length) { flash("গদ্য ১-এর তৈরি প্যাকের সব প্রশ্ন আগেই ব্যাংকে আছে।"); return; }
+    setBusy(true);
+    let done = 0;
+    try {
+      for (const r of packRemaining) {
+        setPackProgress(`প্যাকের প্রশ্ন সেভ হচ্ছে: ${bn(done + 1)}/${bn(packRemaining.length)}`);
+        await saveRec("questions", null, r);
+        done++;
+      }
+      flash(`গদ্য ১ ‘সততার পুরস্কার’-এর ${bn(done)}টি প্রশ্ন ব্যাংকে যোগ হয়েছে।`);
+      setFClass(class6Name); setFSubject("বাংলা ১ম পত্র"); setFChapter("গদ্য ১"); setFLesson(""); setFType("সব"); setFDifficulty("সব"); setQ("");
+      setTab("bank");
+    } catch (e) {
+      setErr(`মাঝপথে থেমেছে: ${bn(done)}টি সেভ হয়েছে। আবার বাটন চাপ দিলে বাকিগুলোই যোগ হবে, ডুপ্লিকেট হবে না। ${e.message || ""}`);
+    }
+    setPackProgress("");
+    setBusy(false);
+  }
+  const lessonQuestionCount = (lesson) => (questions || []).filter((x) => x.value.className === class6Name && x.value.subject === "বাংলা ১ম পত্র" && (String(x.value.chapter || "").includes(lesson[2]) || String(x.value.lesson || "").includes(lesson[2]))).length;
+  const bankStats = {
+    total: (questions || []).length,
+    mcq: (questions || []).filter((x) => x.value.type === "বহুনির্বাচনী").length,
+    creative: (questions || []).filter((x) => x.value.type === "সৃজনশীল").length,
+    short: (questions || []).filter((x) => x.value.type === "সংক্ষিপ্ত").length,
+    withAnswer: (questions || []).filter((x) => String(x.value.answer || "").trim()).length,
+    chapters: new Set((questions || []).map((x) => `${x.value.className}|${x.value.subject}|${x.value.chapter}`).filter((x) => !x.endsWith("|"))).size
+  };
   const optLabels = ["ক", "খ", "গ", "ঘ", "ঙ", "চ"];
   return /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", {
     className: "no-print flex flex-wrap gap-2 mb-4",
     role: "tablist",
     "aria-label": "প্রশ্নপত্র"
-  }, [{ id: "bank", label: "প্রশ্ন ব্যাংক" }, { id: "bulk", label: "একসাথে অনেক প্রশ্ন রাখুন" }, { id: "paper", label: "প্রশ্নপত্র সাজানো" }].map((t) => /* @__PURE__ */ React.createElement("button", {
+  }, [{ id: "bank", label: "প্রশ্ন ব্যাংক" }, { id: "pack", label: "তৈরি প্যাক ও পাঠসূচি" }, { id: "bulk", label: "একসাথে অনেক প্রশ্ন রাখুন" }, { id: "paper", label: "প্রশ্নপত্র সাজানো" }].map((t) => /* @__PURE__ */ React.createElement("button", {
     key: t.id,
     role: "tab",
     "aria-selected": tab === t.id,
     onClick: () => setTab(t.id),
     className: "btn",
     style: tab === t.id ? { background: "linear-gradient(135deg,#0f766e,#14532d)", color: "#fff" } : { background: "var(--surface)", borderColor: "var(--line)", color: "var(--ink)" }
-  }, t.label))), tab === "bank" && /* @__PURE__ */ React.createElement("div", null, (questions || []).length === 0 && /* @__PURE__ */ React.createElement("p", {
+  }, t.label))), tab === "bank" && /* @__PURE__ */ React.createElement("div", null, React.createElement("div", { className: "flex flex-wrap gap-2 mb-4" },
+    [["মোট প্রশ্ন", bankStats.total], ["বহুনির্বাচনী", bankStats.mcq], ["সৃজনশীল", bankStats.creative], ["সংক্ষিপ্ত", bankStats.short], ["উত্তরসহ", bankStats.withAnswer], ["অধ্যায় ঢাকা পড়েছে", bankStats.chapters]].map(([label, val]) =>
+      React.createElement("span", { key: label, className: "rounded-full px-3 py-2 text-sm font-bold", style: { background: "var(--surface)", border: "1px solid var(--line)" } }, label, ": ", bn(val)))
+  ), (questions || []).length === 0 && /* @__PURE__ */ React.createElement("p", {
     className: "card p-5 font-semibold mb-4"
   }, "প্রশ্ন ব্যাংক এখনো খালি। “নতুন প্রশ্ন যোগ করুন” চাপুন এবং শ্রেণি ও বিষয় বেছে প্রতিটি প্রশ্নের অধ্যায় ও পাঠ লিখে যোগ করুন — তাহলেই প্রশ্নপত্র সাজানোর সময় অধ্যায় ও ধরন অনুযায়ী ভারসাম্য রেখে প্রশ্ন সাজেস্ট করা যাবে।"), /* @__PURE__ */ React.createElement("button", {
     className: "btn btn-primary mb-4",
@@ -19674,6 +19764,23 @@ function Questions({ questions, classes, settings, saveRec, deleteRec, askDelete
     inputMode: "numeric",
     value: bn(form.marks),
     onChange: (e) => setForm({ ...form, marks: toEn(e.target.value) })
+  })), /* @__PURE__ */ React.createElement(Field, {
+    label: "কঠিনতা"
+  }, /* @__PURE__ */ React.createElement("select", {
+    value: form.difficulty || "মাঝারি",
+    onChange: (e) => setForm({ ...form, difficulty: e.target.value })
+  }, ["সহজ", "মাঝারি", "কঠিন"].map((t) => /* @__PURE__ */ React.createElement("option", { key: t }, t)))), /* @__PURE__ */ React.createElement(Field, {
+    label: "উৎস"
+  }, /* @__PURE__ */ React.createElement("input", {
+    value: form.source || "",
+    placeholder: "যেমন: বোর্ড ২০২৫ / নিজের তৈরি",
+    onChange: (e) => setForm({ ...form, source: e.target.value })
+  })), /* @__PURE__ */ React.createElement(Field, {
+    label: "ট্যাগ"
+  }, /* @__PURE__ */ React.createElement("input", {
+    value: form.tags || "",
+    placeholder: "যেমন: শব্দার্থ; মূলভাব",
+    onChange: (e) => setForm({ ...form, tags: e.target.value })
   }))), /* @__PURE__ */ React.createElement("div", {
     className: "mt-3"
   }, /* @__PURE__ */ React.createElement(Field, {
@@ -19753,8 +19860,13 @@ function Questions({ questions, classes, settings, saveRec, deleteRec, askDelete
   }, /* @__PURE__ */ React.createElement("option", null, "সব"), QUESTION_TYPES.map((t) => /* @__PURE__ */ React.createElement("option", {
     key: t
   }, t)))), /* @__PURE__ */ React.createElement("div", {
+    className: "w-36"
+  }, /* @__PURE__ */ React.createElement("label", null, "কঠিনতা"), /* @__PURE__ */ React.createElement("select", {
+    value: fDifficulty,
+    onChange: (e) => setFDifficulty(e.target.value)
+  }, /* @__PURE__ */ React.createElement("option", null, "সব"), ["সহজ", "মাঝারি", "কঠিন"].map((t) => /* @__PURE__ */ React.createElement("option", { key: t }, t)))), /* @__PURE__ */ React.createElement("div", {
     className: "flex-1 min-w-[180px]"
-  }, /* @__PURE__ */ React.createElement("label", null, "প্রশ্ন/উত্তরে খুঁজুন"), /* @__PURE__ */ React.createElement("input", {
+  }, /* @__PURE__ */ React.createElement("label", null, "প্রশ্ন/উত্তর/ট্যাগে খুঁজুন"), /* @__PURE__ */ React.createElement("input", {
     value: q,
     onChange: (e) => setQ(e.target.value)
   }))), /* @__PURE__ */ React.createElement("p", {
@@ -19785,7 +19897,7 @@ function Questions({ questions, classes, settings, saveRec, deleteRec, askDelete
     }, "নম্বর ", bn(v.marks))), /* @__PURE__ */ React.createElement("p", {
       className: `text-sm font-semibold mt-2 ${nameCls}`,
       style: { color: "var(--muted)" }
-    }, "অধ্যায়: ", v.chapter || "—", v.lesson ? ` · পাঠ: ${v.lesson}` : ""), /* @__PURE__ */ React.createElement("p", {
+    }, "অধ্যায়: ", v.chapter || "—", v.lesson ? ` · পাঠ: ${v.lesson}` : "", v.difficulty ? ` · কঠিনতা: ${v.difficulty}` : "", v.tags ? ` · ট্যাগ: ${v.tags}` : "", v.source ? ` · উৎস: ${v.source}` : ""), /* @__PURE__ */ React.createElement("p", {
       className: `font-semibold mt-1 whitespace-pre-wrap ${nameCls}`
     }, v.question), optionsOf(v.options).length > 0 && /* @__PURE__ */ React.createElement("ol", {
       className: "mt-1 text-sm space-y-0.5"
@@ -19823,14 +19935,17 @@ function Questions({ questions, classes, settings, saveRec, deleteRec, askDelete
   }))), tab === "bulk" && React.createElement("div", { className: "card p-4 sm:p-5" },
   React.createElement("p", { className: "font-bold text-lg" }, "একসাথে অনেক প্রশ্ন প্রশ্ন ব্যাংকে রাখুন"),
   React.createElement("p", { className: "text-sm mt-1", style: { color: "var(--muted)" } },
-    "শ্রেণি, বিষয়, অধ্যায় একবার বাছুন। তারপর নিচের বড় ঘরে সব প্রশ্ন পেস্ট করুন, প্রতি প্রশ্নের মাঝে এক লাইন ফাঁকা রাখুন। বহুনির্বাচনী হলে অপশনগুলো ক) খ) গ) ঘ) দিয়ে পরের লাইনে লিখুন, উত্তর থাকলে “উত্তর:” দিয়ে লিখুন। প্রশ্নের শেষে বন্ধনীতে নম্বর থাকলে (যেমন (৫)) সেটাই নম্বর হবে, না থাকলে ওপরে দেওয়া নম্বর বসবে। .txt ফাইল থেকেও আনা যাবে।"),
+    "শ্রেণি, বিষয়, অধ্যায় একবার বাছুন। তারপর নিচের বড় ঘরে সব প্রশ্ন পেস্ট করুন। প্রতি প্রশ্নের মাঝে এক লাইন ফাঁকা রাখুন, অথবা প্রতি লাইনে ১. ২. নম্বর দিয়ে লিখুন। বহুনির্বাচনী এক লাইনেও লেখা যাবে: প্রশ্ন? ক. … খ. … গ. … ঘ. … — উত্তর: খ। চাইলে কোনো প্রশ্নের আগে অধ্যায়:, পাঠ:, ধরন:, কঠিনতা:, উৎস:, ট্যাগ:, নম্বর: লিখে আলাদা তথ্য দেওয়া যায়। আগেই ব্যাংকে থাকা প্রশ্ন আবার সেভ হবে না। .txt ফাইল থেকেও আনা যাবে।"),
   React.createElement("div", { className: "grid grid-cols-2 md:grid-cols-3 gap-3 mt-4" },
     React.createElement(Field, { label: "শ্রেণি" }, React.createElement("select", { value: bulkQ.className, onChange: (e) => setBulkQ({ ...bulkQ, className: e.target.value }) }, (classes || []).map((c) => React.createElement("option", { key: c.id }, c.name)))),
     React.createElement(Field, { label: "বিষয়" }, React.createElement("select", { value: bulkQ.subject, onChange: (e) => setBulkQ({ ...bulkQ, subject: e.target.value }) }, allSubjects.map((x) => React.createElement("option", { key: x }, x)))),
     React.createElement(Field, { label: "অধ্যায়" }, React.createElement("input", { value: bulkQ.chapter, placeholder: "যেমন: ১ম অধ্যায়", onChange: (e) => setBulkQ({ ...bulkQ, chapter: e.target.value }) })),
     React.createElement(Field, { label: "পাঠ (ঐচ্ছিক)" }, React.createElement("input", { value: bulkQ.lesson, onChange: (e) => setBulkQ({ ...bulkQ, lesson: e.target.value }) })),
     React.createElement(Field, { label: "প্রশ্নের ধরন" }, React.createElement("select", { value: bulkQ.type, onChange: (e) => setBulkQ({ ...bulkQ, type: e.target.value }) }, QUESTION_TYPES.map((x) => React.createElement("option", { key: x }, x)))),
-    React.createElement(Field, { label: "প্রতি প্রশ্নের নম্বর" }, React.createElement("input", { inputMode: "numeric", value: bn(bulkQ.marks), onChange: (e) => setBulkQ({ ...bulkQ, marks: toEn(e.target.value).replace(/\D/g, "") }) }))
+    React.createElement(Field, { label: "প্রতি প্রশ্নের নম্বর" }, React.createElement("input", { inputMode: "numeric", value: bn(bulkQ.marks), onChange: (e) => setBulkQ({ ...bulkQ, marks: toEn(e.target.value).replace(/\D/g, "") }) })),
+    React.createElement(Field, { label: "কঠিনতা" }, React.createElement("select", { value: bulkQ.difficulty || "মাঝারি", onChange: (e) => setBulkQ({ ...bulkQ, difficulty: e.target.value }) }, ["সহজ", "মাঝারি", "কঠিন"].map((x) => React.createElement("option", { key: x }, x)))),
+    React.createElement(Field, { label: "উৎস (ঐচ্ছিক)" }, React.createElement("input", { value: bulkQ.source || "", placeholder: "যেমন: বোর্ড ২০২৫", onChange: (e) => setBulkQ({ ...bulkQ, source: e.target.value }) })),
+    React.createElement(Field, { label: "ট্যাগ (ঐচ্ছিক)" }, React.createElement("input", { value: bulkQ.tags || "", placeholder: "যেমন: শব্দার্থ; মূলভাব", onChange: (e) => setBulkQ({ ...bulkQ, tags: e.target.value }) }))
   ),
   React.createElement("textarea", {
     className: "w-full mt-4", rows: 12, value: bulkQText,
@@ -19850,6 +19965,47 @@ function Questions({ questions, classes, settings, saveRec, deleteRec, askDelete
       item.options.length > 0 && React.createElement("p", { className: "text-sm mt-1", style: { color: "var(--muted)" } }, item.options.map((op, j) => `${optLabels[j] || bn(j + 1)}) ${op}`).join("  ")),
       item.answer ? React.createElement("p", { className: "text-sm mt-1" }, "উত্তর: ", item.answer) : null
     ))
+  )
+), tab === "pack" && React.createElement("div", { className: "space-y-4" },
+  React.createElement("section", { className: "card p-4 sm:p-5" },
+    React.createElement("p", { className: "font-bold text-lg" }, "ষষ্ঠ শ্রেণি · বাংলা ১ম পত্র · চারুপাঠ"),
+    React.createElement("p", { className: "text-sm mt-1", style: { color: "var(--muted)" } },
+      "গদ্য ৯টি ও কবিতা ৯টি, মোট ১৮টি পাঠ। প্রতি পাঠের ছাঁচ: ৫০টি নৈর্ব্যক্তিক + ২০টি সংক্ষিপ্ত + ১০টি সৃজনশীল = ৮০টি প্রশ্ন। পুরো বইয়ে লক্ষ্য ১,৪৪০টি প্রশ্ন।"),
+    React.createElement("div", { className: "rounded-2xl p-4 mt-4", style: { background: "#ecfdf5", border: "1px solid #6ee7b7", color: "#1d2b22" } },
+      React.createElement("p", { className: "font-bold" }, "গদ্য ১: সততার পুরস্কার — মুহম্মদ শহীদুল্লাহ (পৃষ্ঠা ১-৬)"),
+      React.createElement("p", { className: "text-sm mt-1" },
+        "তৈরি আছে ৮০টি: নৈর্ব্যক্তিক ৫০টি (উত্তরসহ), সংক্ষিপ্ত ২০টি (উত্তরসহ), সৃজনশীল ১০টি (উত্তর সংকেতসহ)। ব্যাংকে এখন এই পাঠের প্রশ্ন আছে ",
+        bn(lessonQuestionCount(CHARUPATH6_LESSONS[0])), "টি, বাকি ", bn(packRemaining.length), "টি।"),
+      packProgress ? React.createElement("p", { className: "font-bold mt-2", role: "status" }, packProgress) : null,
+      React.createElement("div", { className: "flex flex-wrap gap-2 mt-3" },
+        React.createElement("button", { className: "btn btn-primary", disabled: busy || !packRemaining.length, onClick: importCharupathPack },
+          packRemaining.length ? `বাকি ${bn(packRemaining.length)}টি প্রশ্ন ব্যাংকে যোগ করুন` : "সব প্রশ্ন ব্যাংকে আছে"),
+        React.createElement("button", { className: "btn btn-ghost", onClick: () => { setFClass(class6Name); setFSubject("বাংলা ১ম পত্র"); setFChapter("গদ্য ১"); setFLesson(""); setFType("সব"); setFDifficulty("সব"); setQ(""); setTab("bank"); } }, "এই পাঠের প্রশ্ন দেখুন")
+      ),
+      React.createElement("p", { className: "text-sm mt-2" }, "বাটন আবার চাপ দিলেও একই প্রশ্ন দ্বিতীয়বার যোগ হবে না।")
+    )
+  ),
+  React.createElement("section", { className: "card p-4 sm:p-5" },
+    React.createElement("p", { className: "font-bold text-lg" }, "পাঠসূচি ও অগ্রগতি"),
+    React.createElement("p", { className: "text-sm mt-1 mb-3", style: { color: "var(--muted)" } },
+      "প্রতি পাঠে কতটি প্রশ্ন জমেছে তা এখানে দেখা যাবে। “এই পাঠে প্রশ্ন রাখুন” চাপ দিলে শ্রেণি, বিষয়, অধ্যায় ও পাঠ বসিয়ে একসাথে প্রশ্ন রাখার ঘর খুলবে।"),
+    React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" },
+      CHARUPATH6_LESSONS.map((lesson) => {
+        const count = lessonQuestionCount(lesson);
+        const pct = Math.min(100, Math.round(count / 80 * 100));
+        return React.createElement("div", { key: lesson[0] + lesson[1], className: "rounded-2xl p-3", style: { border: "1px solid var(--line)", background: "var(--surface)" } },
+          React.createElement("p", { className: "font-bold" }, lesson[0], " ", bn(lesson[1]), ": ", lesson[2]),
+          React.createElement("p", { className: "text-sm", style: { color: "var(--muted)" } }, lesson[3], " · পৃষ্ঠা ", lesson[4]),
+          React.createElement("div", { className: "h-2 rounded-full mt-2 overflow-hidden", style: { background: "var(--surface2)" } },
+            React.createElement("div", { style: { width: pct + "%", height: "100%", background: count >= 80 ? "#15803d" : "#0f766e" } })),
+          React.createElement("p", { className: "text-sm font-bold mt-1" }, bn(count), " / ৮০টি প্রশ্ন", count >= 80 ? " · পূর্ণ" : ""),
+          React.createElement("button", { className: "btn btn-ghost mt-2", onClick: () => {
+            setBulkQ({ ...bulkQ, className: class6Name, subject: "বাংলা ১ম পত্র", chapter: `${lesson[0]} ${bn(lesson[1])}: ${lesson[2]}`, lesson: `${lesson[2]} — ${lesson[3]}`, type: "বহুনির্বাচনী", marks: "১", difficulty: "মাঝারি", source: "তৈরি প্যাক: চারুপাঠ (ষষ্ঠ শ্রেণি)", tags: "" });
+            setTab("bulk");
+          } }, "এই পাঠে প্রশ্ন রাখুন")
+        );
+      })
+    )
   )
 ), tab === "paper" && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", {
     className: "no-print exam-panel p-4 mb-5"
